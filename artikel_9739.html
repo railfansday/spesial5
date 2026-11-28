@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Fine-tuning a 350M Model for Better Structured Outputs in 100 GRPO Steps</title>
+    <title>AnyLanguageModel 1.0: One Year of Local Models on Apple Platforms</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9739.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,44 +15,87 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Fine-tuning a 350M Model for Better Structured Outputs in 100 GRPO Steps</h1>
+        <h1>AnyLanguageModel 1.0: One Year of Local Models on Apple Platforms</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-11-28</p>
         
         <div class="article-body">
-            <img src="https://huggingface.co/blog/assets/grpo-with-trl-ifstruct/thumbnail.png" alt="Fine-tuning a 350M Model for Better Structured Outputs in 100 GRPO Steps" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://huggingface.co/blog/assets/anylanguagemodel-1-0/banner.png" alt="AnyLanguageModel 1.0: One Year of Local Models on Apple Platforms" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://huggingface.co/blog/assets/grpo-with-trl-ifstruct/thumbnail.png" alt="Fine-tuning a 350M Model for Better Structured Outputs in 100 GRPO Steps" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://huggingface.co/blog/assets/anylanguagemodel-1-0/banner.png" alt="AnyLanguageModel 1.0: One Year of Local Models on Apple Platforms" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>This guide is a fully public, inexpensive recipe for making a small model substantially better at structured-output compliance. We fine-tune LFM2.5-350M with Group Relative Policy Optimization (GRPO) using the TRL library and evaluate it on the IFStruct benchmark. The full run takes around 500 samples and 100 training steps, small enough for a free-tier Colab or Kaggle GPU, and is available on GitHub. The results show that even a light fine-tuning procedure improves performance from 22.6% to 29.7% on the IFStruct benchmark.</p>
-<p>Structured output is one of the most common real-world tasks for LLMs, yet most benchmarks fold it into broader reasoning or extraction scores rather than measuring it on its own. Whether a model reliably returns valid, parseable output in the requested format and shape — schema compliance — is often what decides whether it can be wired into a downstream system at all.</p>
-<p>Note that the training pipeline described here is not the one used to train the RL model described in the IFStruct blog. This notebook doesn't aim to recreate the IFStruct benchmark score, but to show how task-specific fine-tuning of smaller models can improve performance and match that of far larger models.</p>
-<p>This guide has two halves that run in different places:</p>
-<p>We will need uv for the Python tooling and llama.cpp for serving. Following the Liquid AI llama.cpp deployment docs, install llama.cpp with Homebrew and verify that llama-server is available:</p>
-<p>Before we begin, let's evaluate LFM2.5-350M on the IFStruct benchmark and see whether we can reproduce the reported score of 21.1%.</p>
-<p>IFStruct is a benchmark for testing the validity of LLM outputs and schema adherence. The benchmark is open-source in Liquid4All/ifstruct, with the public benchmark dataset available on Hugging Face at LiquidAI/ifstruct-v1.0.</p>
-<p>For the eval comparison, we serve the model locally on the MacBook with llama.cpp. We will use the BF16 GGUF (LiquidAI/LFM2.5-350M-GGUF).</p>
-<p>Then we start the base-model server with the following command:</p>
-<p>Once the server is running, we can run the full benchmark with 2000 samples:</p>
-<p>The IFStruct release blog reports 21.1% for LFM2.5-350M. Our local llama.cpp/BF16 setup measures 22.6%, close to the 21.1% reported in the IFStruct blog. We use this local result as the baseline for the same serving stack comparison.</p>
-<p>The full, runnable pipeline lives in the accompanying notebook. We will cover only the relevant pieces in this section.</p>
-<p>We use nvidia/Nemotron-RL-instruction_following-structured_outputs, which pairs each prompt with a target JSON Schema and an expected field count. We use about 500 samples for training.</p>
-<p>Because the Nemotron data distribution differs from the IFStruct evaluation, we augment the prompts to close two gaps between them:</p>
-<p>We load LiquidAI/LFM2.5-350M and attach a LoRA adapter. Because LFM2.5 uses a hybrid attention/convolution architecture, we target the LFM-specific module names:</p>
-<p>This trains ~6M parameters, about 1.66% of the model.</p>
-<p>Then we define three reward functions, each on a [0, 1] scale, which score every completion on whether the extracted structure is correct:</p>
-<p>We combine the three as a weighted sum with reward_weights=[1.0, 0.5, 2.0].</p>
-<p>We train for 100 steps with 8 generations per prompt group, sized for a free-tier 16 GB GPU:</p>
-<p>As you can see in the notebook, over the run, all three reward components climb, the KL from the reference model lifts off zero after warmup, and the truncated-completion fraction stays near zero.</p>
-<p>Finally, we merge the LoRA adapter back into the base weights and save it as a single self-contained checkpoint, ready to convert to GGUF for serving:</p>
-<p>After GRPO fine-tuning, we rerun the IFStruct evaluation. For this, we need to convert the merged model checkpoint into a BF16 GGUF. The converter script ships with the llama.cpp source, so we clone the repo once and install the converter's gguf package.</p>
-<p>Then we serve the merged model with the following command:</p>
-<p>Then, we will run the full IFStruct evaluation again with the fine-tuned model:</p>
-<p>Comparing the two runs on the identical serving stack:</p>
-<p>The gains land exactly where the training aimed: the JSON pass rate rises by nearly 14 points (18.0% → 31.9%), while YAML stays mostly the same. While this is still below the Qwen3.5-2B score of 33.15%, it shows that even light task-specific fine-tuning can bring a small model close to a larger one.</p>
-<p>A short GRPO run with about 500 samples and 100 steps can lift a small 350M parameter model from 22.6% to 29.7% on IFStruct. The takeaway is that a cheap, task-specific reward signal can make a small model substantially more reliable about form, closing much of the gap to models several times its size.</p>
-<p>To reproduce or extend this work, see the original IFStruct v1.0 blog post, the Liquid4All/ifstruct benchmark repo, and the LiquidAI/ifstruct-v1.0 dataset.</p>
+                <p>Last November, we introduced AnyLanguageModel on this blog:
+a drop-in replacement for Apple's Foundation Models framework
+that lets you choose the model and provider your app uses.
+We heard from app developers who were curious about local models
+but weren't always sure how to get started.
+They also wanted to avoid the added complexity
+of supporting multiple inference providers.
+AnyLanguageModel grew out of that feedback.</p>
+<p>Local and hosted inference each have their strengths,
+and both have a role in building this new generation of intelligent apps.
+A shared API makes it easier to choose the right model for each task.</p>
+<p>A year and dozens of releases later,
+AnyLanguageModel 1.0 is out,
+along with swift-huggingface 1.0
+and swift-xet 1.0.</p>
+<p>The core idea of AnyLanguageModel remains the same:
+use the Foundation Models API with the model that fits your app.
+To get started, change your import statement:</p>
+<p>The same session code then works with the system model,
+with open-weight models through llama.cpp, MLX, and Core ML,
+and with the hosted providers below.</p>
+<p>Over the past year, we've added several major features:</p>
+<p>On OS 27, AnyLanguageModel also works with
+any model that conforms to Foundation Models' LanguageModel protocol,
+including Core AI models.</p>
+<p>Alongside AnyLanguageModel, we've built out
+swift-huggingface
+and swift-xet
+to bring accelerated model downloads from the Hub to Swift apps.</p>
+<p>Support for hosted models expanded this year, too.
+AnyLanguageModel now supports:</p>
+<p>With Inference Providers,
+you can use open-weight models that are too big to run on the device
+with the same session code:</p>
+<p>Hosted providers get the same features as local models:
+guided generation, tool calling with streaming,
+and token usage on responses.</p>
+<p>Reasoning is now part of the transcript too.
+When you switch providers,
+reasoning blocks are automatically omitted from requests if the new provider can't replay them.</p>
+<p>API keys come from a closure instead of a string,
+so your app can fetch short-lived tokens from your own server.
+The README
+explains when to let people bring their own keys
+and when to route requests through a proxy.</p>
+<p>AnyLanguageModel also runs on Linux,
+so the same code can work on a server.</p>
+<p>While we've made local models easier to use,
+the models themselves have become more capable,
+making the small ones a good place to start.
+Here are some of the most downloaded models on the Hub right now:</p>
+<p>The first two fit on an iPhone,
+and Qwen3.8 27B runs on a Mac with 32 GB of memory or more.
+Selecting the MLX model takes one line:</p>
+<p>And if you have four maxed-out Mac Studios handy,
+GLM-5.3 from Z.ai takes about 1.5 TB in BF16.
+For the rest of us, it's available through Inference Providers.</p>
+<p>If you're upgrading an existing app, see the migration guidance in the
+AnyLanguageModel,
+swift-huggingface,
+and swift-xet release notes
+for help updating your code.</p>
+<p>Community feedback and contributions have shaped several of our major features.
+Thank you to everyone who contributed
+for helping make AnyLanguageModel more useful to app developers.</p>
+<p>Language models have proven to be a powerful tool
+for building intelligence into products.
+They're also one of many kinds of models developers can put to work.
+We're excited to bring the same approach to more capabilities:
+familiar Swift APIs with a choice of models running on the device.
+Coming soon: models that decide, and models that listen.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://huggingface.co/blog/grpo-with-trl-ifstruct" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://huggingface.co/blog/anylanguagemodel-1-0" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

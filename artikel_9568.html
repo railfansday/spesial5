@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Decision Models in Hugging Face</title>
+    <title>Structured Outputs in Java with LangChain4j and Claude: Records Instead of Free Text</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9568.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,125 +15,100 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Decision Models in Hugging Face</h1>
+        <h1>Structured Outputs in Java with LangChain4j and Claude: Records Instead of Free Text</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-11-28</p>
         
         <div class="article-body">
-            <img src="https://huggingface.co/blog/assets/decision/thumbnail.png" alt="Decision Models in Hugging Face" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fbebmlhtnm4ebrdz3458w.png" alt="Structured Outputs in Java with LangChain4j and Claude: Records Instead of Free Text" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://huggingface.co/blog/assets/decision/thumbnail.png" alt="Decision Models in Hugging Face" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fbebmlhtnm4ebrdz3458w.png" alt="Structured Outputs in Java with LangChain4j and Claude: Records Instead of Free Text" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Large Language Models (LLMs) are exceptionally good at generating text. We use them to answer questions, write code, reason about problems, and so much more. But not every problem requires generating text.</p>
-<p>Consider a customer support system receiving the following message:</p>
-<p>"I was charged twice for my subscription. I need a refund today."</p>
-<p>The system needs to determine which team should handle the request, how urgent it is, and whether the customer is requesting a refund.</p>
-<p>We could ask an LLM to return a JSON object containing these answers.</p>
-<p>But what if the model could directly evaluate the available options and return a probability distribution over them, without generating any text?</p>
-<p>This is the key idea behind decision models.</p>
-<p>A decision model takes some input context (state), evaluates a question with a set of predefined possible answers (primitives), and returns a structured decision along with probabilities. Instead of asking a model to generate an answer token by token, we ask it to assign probabilities to the answers that our application already understands.</p>
-<p>TypeSafe AI introduced Jev, describing it as a System One model. The name draws inspiration from the distinction between fast, intuitive thinking (System 1) and slower, deliberative thinking (System 2).</p>
-<p>The community has converged to the term decision model, because it describes the model's computational role rather than invoking a particular theory of cognition. In the rest of the post we will refer to the models as "decision models" instead of "system one models". (A poll on twitter deciding what we should be calling such models)</p>
-<p>For a decision model, the fundamental interface is:</p>
-<p>We could simply prompt an LLM to return a JSON object containing our decisions. In fact, this is how many applications already use language models for classification, routing, and other structured tasks.</p>
-<p>However, there are a few problems with this approach.</p>
-<p>Before understanding the interface of a decision model, it is useful to revisit two closely related approaches namely traditional classification and zero-shot classification.</p>
-<p>Suppose we train a classifier that routes customer-support requests to three departments:</p>
-<p>A conventional classification model learns a mapping from an input to a predefined set of labels. During training, the model learns to predict these labels from examples. A classification head typically produces one logit per class, and softmax turns those logits into a probability distribution.</p>
-<p>The limitation here is that the output classes are baked into the model's classification head.</p>
-<p>If we introduce a fourth department, such as Legal, the existing classifier does not automatically acquire a corresponding output class. We may need to modify the head, collect training data, and retrain or adapt the model.</p>
-<p>Zero-shot classification addresses an important part of this limitation. Instead of requiring the classifier to be trained specifically on every output category, we supply the candidate labels at inference time.</p>
-<p>Unlike a conventional fixed-label classifier, the categories can change from one request to another. Let’s add another department, such as “Legal”, and see the model outputs.</p>
-<p>One common implementation uses a model trained for natural language inference (NLI). Each candidate label is converted into a hypothesis, and the model measures how strongly the input entails that hypothesis.</p>
-<p>This already sounds quite similar to a decision model. And in many ways, it is.</p>
-<p>Decision models extend this idea beyond simply assigning an input to a category. A decision model can accept several named questions about the same state, with different answer types. The types can be choosing between alternatives (choice), scoring an ordered scale (score), or estimating the probability that a statement is true (noul).</p>
-<p>More importantly, its interface is designed around the probability distribution over possible decisions.</p>
-<p>The advantage of decision models is not that they invented runtime-defined labels or probabilistic classification. It is that they organize these capabilities into a consistent interface, potentially backed by architectures and training procedures optimized specifically for decisions.</p>
-<p>A decision model request has the following two components:</p>
-<p>The state is the information the model should evaluate. It may be a string, a structured JSON object, or, other modalities for supported omni-modal models.</p>
-<p>Questions describe what we want to know about the state. In the decision models interface, three fundamental primitives represent different forms of decisions:</p>
-<p>Choice is the most intuitive primitive and the closest to traditional classification.</p>
-<p>Which department should handle this customer request?</p>
-<p>The available options are Billing, Technical support, and Sales.</p>
-<p>The model assigns a logit to each option. For logits z1,…,zKz_1,\ldots,z_Kz1​,…,zK​, (with KKK classes) we can obtain the probabilities using softmax:</p>
-<p>pi=exp⁡(zi)∑j=1Kexp⁡(zj)
-p_i=\frac{\exp(z_i)}{\sum_{j=1}^{K}\exp(z_j)}
-pi​=∑j=1K​exp(zj​)exp(zi​)​</p>
-<p>∑i=1Kpi=1.
-\sum_{i=1}^{K}p_i=1.
-i=1∑K​pi​=1.</p>
-<p>The model chooses the option with the largest probability:</p>
-<p>y^=arg⁡max⁡ipi
-\hat y=\arg\max_i p_i
-y^​=argimax​pi​</p>
-<p>In this case, the choice is Billing, with the probability of 0.998, but the remaining probabilities are useful too. They tell us how the model distributes its belief among the alternatives.</p>
-<p>Choice works when there are several distinct alternatives. But what if we want to measure something on an ordered scale?</p>
-<p>The model again produces a probability distribution:</p>
-<p>Rather than returning only the most likely level, the Score primitive computes the expected value of the level index.</p>
-<p>For a random variable XXX representing the level, the expectation is:</p>
-<p>E[X]=∑i=0K−1ipi
-\mathbb{E}[X]=\sum_{i=0}^{K-1}ip_i
-E[X]=i=0∑K−1​ipi​</p>
-<p>E[X]=0(0.01)+1(0.26)+2(0.72)=1.7
-\mathbb{E}[X] = 0(0.01)+1(0.26)+2(0.72)=1.7
-E[X]=0(0.01)+1(0.26)+2(0.72)=1.7</p>
-<p>This does not mean that the model selected a fictional level halfway between medium and high. It means that the expectation of its probability distribution is 1.7.</p>
-<p>The third primitive is Noul, which represents a binary question.</p>
-<p>Rather than defining a list of choices, we ask the model to return the probability that the answer is true. We can understand this using the Bernoulli distribution (noul comes from Bernoulli).</p>
-<p>Y∼Bernoulli⁡(p)
-Y\sim\operatorname{Bernoulli}(p)
-Y∼Bernoulli(p)</p>
-<p>P(Y=1)=p,P(Y=0)=1−p.
-P(Y=1)=p,\qquad P(Y=0)=1-p.
-P(Y=1)=p,P(Y=0)=1−p.</p>
-<p>it assigns a probability of 0.92 to Yes and 0.08 to No.</p>
-<p>The model is not randomly sampling a binary answer here. It returns the probability parameter itself, leaving the application to decide how to act on it.</p>
-<p>So far, we have obtained probability distributions from the model. But the decision model interface also returns a field called confidence for Choice and Score.</p>
-<p>The full distribution might contain several possible answers, and it is useful to summarize how concentrated the model's belief is. With confidence we achieve just that.</p>
-<p>For a Choice with KKK options, the confidence is:</p>
-<p>pmax⁡−1K1−1K
-\frac{p_{\max}-\frac{1}{K}}{1-\frac{1}{K}}
-1−K1​pmax​−K1​​</p>
-<p>where pmax⁡p_{\max}pmax​ is the largest predicted probability.</p>
-<p>In our previous three-choice example, Billing had probability 0.998:</p>
-<p>C=3(0.998)−12=0.997
-C=\frac{3(0.998)-1}{2}=0.997
-C=23(0.998)−1​=0.997</p>
-<p>Notice that the winning probability is 0.998, but the reported confidence is 0.997. The confidence normalizes the largest probability relative to the number of available options. In contrast, the ordered Score example only had a confidence of 0.558.</p>
-<p>Decision models are a young and fast-moving space. Each one makes decisions differently under the hood (heads that score the whole schema jointly, separate readouts on top of LLM backbones, edge-sized and multimodal variants, etc). This variety is healthy, but it comes at a cost. If every model exposes its own interface, every tool around it needs model-specific adaptations.</p>
-<p>Our goal at Hugging Face is to agree on a common interface without forcing a common implementation. A decision model should be free to work however it likes internally, as long as it accepts the same state and questions and returns the same typed decisions. Once that contract exists, the rest of the ecosystem can build on it once:</p>
-<p>The rest of this section walks through each of these pieces.</p>
-<p>Transformers now supports the DecisionPipeline, AutoModelForDecision, and the DecisionConfig classes. These follow the same overall structure of the pipeline and model classes in transformers but are tailor made for decision models.</p>
-<p>One can also inspect the configuration and the model like so:</p>
-<p>Transformers also supports the /v1/systemone endpoint.</p>
-<p>We can start a local server using the serving dependencies:</p>
-<p>Using a compatible version of Transformers, we can then send a decision request:</p>
-<p>The response contains three named answers with the corresponding typed results and probabilities.</p>
-<p>An interesting detail is that the above APIs works with compatible autoregressive language models too. Transformers constructs the decision prompts, evaluates the answer label logits in a batched forward pass, and applies softmax without generating response text. This means we can experiment with the decision interface without necessarily training a new model.</p>
-<p>llama.cpp also supports decision models using the same /v1/systemone API.</p>
-<p>For example, we can launch a GGUF decision model from the Hub:</p>
-<p>We can then send a request containing the same state and questions, using http://localhost:9931/v1/systemone. With the model selected by the server, we can omit the model field from the request.</p>
-<p>The useful property is interface compatibility.</p>
-<p>Hugging Face introduced a dedicated decision-model tag for discovering compatible models. This is useful because decision models do not have to share a single backbone or architecture.</p>
-<p>For example, the ecosystem includes models based on encoder architectures such as ModernBERT, as well as models derived from larger generative language-model backbones.</p>
-<p>Once we understand inference, the next question is whether we can adapt a decision model. Since decision models are integrated in transformers, we can fine-tune them with the Trainer API.</p>
-<p>Below is a toy example that fine-tunes JEV-9B to route support requests. It is intentionally small, but it shows the parts that matter:</p>
-<p>First-class support for training decision models is also coming to TRL (huggingface/trl#8040), so we won't have to write this plumbing by hand. At the time of writing, the PR is still open.</p>
-<p>If we want to go further and turn a generative LLM into a decision model, Unsloth provides a recipe that fine-tunes models such as Qwen with LoRA and a decision-scoring head.</p>
-<p>Decision models are interesting not because classification is new, but because they make decisions and probabilities first-class outputs for software.</p>
-<p>Traditional classifiers already produce probabilities, and zero-shot classifiers already allow runtime-defined categories. Decision models bring these ideas into a typed interface with multiple question primitives, non-generative scoring, and the possibility of specialized training for reliable, calibrated decisions.</p>
-<p>Great write-up. The step the post leaves to the application, turning noul: 0.83 into an action, is where things get hard in production. It's usually a threshold (if p > 0.9), and it quietly goes stale: raw probabilities are rarely calibrated, the right cut-off depends on what a mistake costs, and the outcome that says whether the decision was right (a chargeback, a reassigned ticket) arrives days or months later.</p>
-<p>I'm building an open-source, self-hosted tool for that loop: trimset. It sits in front of any /v1/systemone server (so transformers serve or llama.cpp) with a one-line URL change. It logs every decision and joins the real outcome when it arrives. It calibrates per question and model, then compiles thresholds and an escalation band with a stated guarantee ("false passes ≤ 2% with 95% confidence"), which your app applies locally. It's pre-alpha; drift and silent-upgrade alerts come next.</p>
-<p>Live demo on recorded data, threshold simulator included: https://demo.trimset.dev/#/questions/refund_fraud/simulator</p>
-<p>For anyone running decision models in production: how do you pick your cut-offs today?</p>
-<p>"Not because x, but because y" is very AI-sloppy language.</p>
-<p>The advantage of decision models is not that they invented runtime-defined labels or probabilistic classification. It is that they organize these capabilities into a consistent interface.</p>
-<p>Nobody thinks that, literally. What I mean by that is, nothing capable of thinking would have written this sentence down because no thinking entity would suspect that decision models originated probabilistic classification. Only a non-thinking source of language, such as an LLM, might generate this sentence.</p>
-<p>Decision models are interesting not because classification is new, but because they make decisions and probabilities first-class outputs for software.</p>
-<p>Again, nobody thinks that, meaning only an LLM might generate this sentence.</p>
-<p>The state + questions interface carries over to hosted decision models too. meraGPT Decider 1.1 takes the same shape through an API (model decider-1.1) rather than as open weights: up to 255 options per choice question, images in the state, and if you offer an "I don't know" option it takes it when the state doesn't support an answer. Against TypeSafe Jev 1.14 on the same items it's ahead on typed decisions, calibration and large label sets. Input is $0.04 per million tokens and output is free.</p>
-<p>Release notes: https://meragpt.com/blog/introducing-decider-1-1?utm_source=huggingface&utm_medium=social&utm_campaign=hf_decision_blog</p>
+                <p>Most AI examples end the same way: the model returns a paragraph of text, and the application has to read that paragraph to find what it needs. A rating, a sentiment, a title. The developer then writes parsing code, hopes the model keeps the same format next time, and adds exceptions for the day it does not. In a Java application this gets fragile quickly, because text is the one thing a compiler cannot check for you.</p>
+<p>This article shows a better approach using LangChain4j and Claude. Instead of asking for text, the method returns a Java record. The framework asks the model for structured data, maps the answer to the record fields, and gives the application a typed object it can use directly. The complete example is in the repository 03-structured-outputs, and this article walks through the code, the design choices, and the failure case you have to plan for.</p>
+<p>Imagine a service that receives movie reviews from users and must store a rating, a sentiment, and a short summary for each one. With free text, the prompt might ask the model to "write the rating, the sentiment and a summary". A typical answer looks like this:</p>
+<p>text
+The reviewer gives it about eight out of ten. It sounds positive overall,
+and the summary is that the visuals and the score are excellent.</p>
+<p>Every part of that answer is correct for a human reader and difficult for a program. "About eight" is not an integer. "Positive overall" might be POSITIVE, or positive, or Positive. The summary is mixed into the sentence. You can write a regular expression, but it will break the first time the model changes its wording, and models do change their wording.</p>
+<p>The solution is to move the shape of the answer out of the prompt and into the type system. The application already knows what it needs, so it should declare that shape once and let the framework enforce it.</p>
+<p>A Java record is a compact way to declare an immutable data carrier. For this example, the record has four fields:</p>
+<p>java
+public record MovieReview(String title, int rating, String sentiment, String summary) {
+}</p>
+<p>The important detail is the type of each field. rating is an int, not a String. The application never has to parse a number out of a sentence, because the framework has to produce one before the method returns.</p>
+<p>LangChain4j lets you describe the work as an interface. An AI Service is an interface whose methods represent interactions with the model. The method signature says what goes in and what comes out:</p>
+<p>Read the interface as a contract. The caller passes a String with the review text and receives a MovieReview. The method does not return a String, so there is no text to parse. The @SystemMessage annotation carries the instructions that describe each field, which matters more than it might seem at first, as the next section explains.</p>
+<p>The model needs to know what each field means. Without instructions, a sentiment field could contain "mixed", "somewhat positive", or "3/5 stars". The @SystemMessage in the example narrows each field:</p>
+<p>rating is an integer from 1 to 10.
+sentiment is one of three values: POSITIVE, NEUTRAL, or NEGATIVE.
+summary is one sentence in English.</p>
+<p>These rules do two jobs. They guide the model toward values the record can hold, and they document the contract for the next developer who reads the code. A good system message is part of the API, so treat it with the same care as a method signature.</p>
+<p>Extraction is not a creative task. Given the same review, you want the same record every time. The example configures the model with a temperature of zero:</p>
+<p>java
+AnthropicChatModel model = AnthropicChatModel.builder()
+        .apiKey(apiKey)
+        .modelName(MODEL_NAME)
+        .temperature(0.0)
+        .maxTokens(512)
+        .build();</p>
+<p>A temperature of 0.0 reduces the randomness in the output. It does not make the model infallible, but it makes the behavior more stable between runs, which is what you want when the output feeds a database or a downstream service. The maxTokens limit keeps the response short, which is appropriate for a record with four small fields.</p>
+<p>The model name is also a declared constant, claude-haiku-5-5, so changing the model later is a one-line change. A smaller, faster model is a sensible choice for extraction tasks like this one, where the output is short and the structure is well defined.</p>
+<p>The main method creates the model, builds the AI Service, and calls it with a review:</p>
+<p>java
+ReviewExtractor extractor = AiServices.create(ReviewExtractor.class, model);</p>
+<p>String text = "I watched Interstellar again last night. The visuals still amaze me, "
+        + "and Hans Zimmer's score is unforgettable, although the middle act drags a little.";</p>
+<p>MovieReview review = extractor.extract(text);</p>
+<p>System.out.println("Title:     " + review.title());
+System.out.println("Rating:    " + review.rating());
+System.out.println("Sentiment: " + review.sentiment());
+System.out.println("Summary:   " + review.summary());</p>
+<p>The line that matters most is AiServices.create. It produces an implementation of ReviewExtractor that sends the system message and the user text to the model, asks for structured data, and returns a populated MovieReview. The caller never sees the JSON, the HTTP request, or the parsing. It sees a record.</p>
+<p>The output for this review is what a human reader would expect: the title, a rating in the middle of the scale, a sentiment that reflects the mixed opinion, and a one-sentence summary. The important point is not the specific values, which depend on the model, but that every value has the right type and the right range before it reaches your code.</p>
+<p>To run the example, set the API key and execute the Maven goal from the project root:</p>
+<p>bash
+export ANTHROPIC_API_KEY=your-key-here
+mvn -q compile exec:java</p>
+<p>The project requires JDK 21 and Maven 3.9 or later. The dependency is langchain4j-anthropic in its 1.24.1 version, declared in pom.xml.</p>
+<p>What happens when the model cannot fit the record</p>
+<p>Structured output does not mean the model always succeeds. If the model returns something that cannot be mapped to the record, for example a rating of "about eight" where the record expects an int, LangChain4J raises an error instead of quietly returning a broken object. This is the behavior you want, because a bad object that reaches the database is harder to fix than an exception at the boundary.</p>
+<p>The example stops there on purpose, because the next question is what your application should do in that case. There are three common options, and most real systems use a combination of them.</p>
+<p>Retry. Call the model again with the same input. This works well for transient problems and occasional formatting slips. Limit the number of attempts, and log each failure so you can see how often it happens.</p>
+<p>Validate. After the record is created, check the business rules that the type system cannot express. A rating must be between 1 and 10. A summary must not be empty. Validation is cheap, and it turns a silent quality problem into an explicit error.</p>
+<p>Fall back. If the extraction keeps failing, store the raw text and mark the review for manual processing. The user still gets a response, and the failure is visible to the team that owns the data.</p>
+<p>The key is to decide these rules before the first production incident, not after it. A structured output is only as reliable as the code that handles the cases it cannot produce.</p>
+<p>Not every AI feature should return a record. A chat assistant that answers questions for a person is better off returning free text, because the person is the consumer and free text is the natural format for a conversation. Structured output is the right tool when another part of the system is the consumer: a database, a queue, a rules engine, a dashboard, or another service that expects specific fields.</p>
+<p>A simple test helps. Ask who reads the output next. If the answer is a human reading a sentence, keep the text. If the answer is code that will branch on a value, store it, or compare it with another value, use a record. In many real systems both appear in the same flow: the model extracts structured data for the workflow, and then writes a short text for the customer based on that data.</p>
+<p>Structured output also makes testing easier. A test can assert that review.rating() equals a number, instead of searching a paragraph for a word. That difference matters when a team grows and the AI behavior has to be checked in a continuous integration pipeline.</p>
+<p>The model is not a pure function, so you cannot expect the exact same summary text every time. You can, however, test the properties that the application depends on. The type system guarantees the shape of the record, so the tests focus on values and ranges.</p>
+<p>A practical approach is to keep a small set of reviews with known expectations, and check each one against the rules in the system message:</p>
+<p>java
+@test
+void extractsRatingWithinRange() {
+    MovieReview review = extractor.extract(
+            "A forgettable sequel. Two hours I will not get back.");</p>
+<p>The assertion on the sentiment is slightly stricter than the rating check, because a clearly negative review should not be labeled as positive. Choose assertions that reflect the business rule, not the exact wording of the model. For example, a review with a clear opinion should not come back as NEUTRAL in most runs, and a review with no opinion at all should.</p>
+<p>Include messy inputs in the set. Sarcasm, mixed opinions, very short texts, and reviews written in another language will reveal the weak points of the instructions much faster than clean examples. When a test fails, first check whether the system message is ambiguous. Changing the instructions is often a better fix than adding code around the result.</p>
+<p>Run these tests against a real model at least occasionally, because a mocked model cannot tell you whether the instructions still work. Use mocks for the rest of the application logic, and keep the number of live calls small so the test suite stays fast and affordable.</p>
+<p>Records are easy to change, but every change affects the contract. Adding a field is usually safe for the Java code that creates the record, but it changes what the model must produce. Removing a field is also safe for the caller, but it can leave the system message describing something that no longer exists. Keep the record and the system message together, and review both in the same change.</p>
+<p>When a field has a fixed set of values, consider an enum instead of a String. For sentiment, an enum with POSITIVE, NEUTRAL and NEGATIVE gives the compiler a way to find every place that handles the value, and it makes an unexpected value a clear error. The system message still matters, because the model must know which values exist, but the enum keeps the rest of the code honest.</p>
+<p>When you need several items instead of one, the same idea applies to a collection of records, for example a list of reviews extracted from a single long text. Start with the single record, because it is easier to test and to explain. Move to collections only when the business case requires them, and keep the record definition stable while you do.</p>
+<p>Finally, document the reason for each field. A field called rating is clear, but a field called score needs a note about its scale. The record is the first documentation a new developer reads, so let it say what the data means, not only what type it has.</p>
+<p>A few habits make this pattern easier to maintain as the application grows. Most of them come down to one idea: treat the boundary between the model and your code as a real interface, with the same discipline you would apply to a network API or a database schema. The record is the contract, the system message is its documentation, and the error handling is its failure mode. When those three pieces are designed deliberately, the AI feature behaves like any other dependency in the system, and the team can reason about it, test it, and change it without fear.</p>
+<p>Keep the record small and focused on one task. If you find yourself adding twenty fields, consider whether two smaller extractions would be clearer and more reliable.</p>
+<p>Write the system message as documentation. Name the allowed values, state the ranges, and say the language of free-text fields. The next developer will read it, and so will the model.</p>
+<p>Use the type system before adding prompt instructions. Choosing int instead of String for a rating removes an entire class of parsing errors. Choosing an enum for sentiment would be even stricter, and it is a natural next step for this example.</p>
+<p>Test the extraction with a set of realistic reviews, including messy ones: sarcasm, mixed opinions, very short texts, and texts in other languages. A structured output that works only on clean input is not finished.</p>
+<p>Keep the temperature low for extraction and higher for creative tasks. Do not use the same configuration for every AI Service in the application.</p>
+<p>Structured outputs move the contract between the model and your application from a fragile text format into a Java type. The method returns a record, the system message describes each field, the temperature keeps the extraction stable, and the framework maps the answer for you. When the model cannot satisfy the contract, the error is explicit, and you decide how to handle it.</p>
+<p>The result is code that reads like ordinary Java. The AI part sits behind an interface, and the rest of the application works with typed data. If you are building AI features in a Java system, this is a good first pattern to learn, because almost every later step, from tools to agents, depends on the same idea of asking the model for a shape you can trust.</p>
+<p>The full example is available at github.com/josesaid/03-structured-outputs, and the project page is at josesaid.github.io/03-structured-outputs.</p>
+<p>DEV Community — A space to discuss and keep up software development and manage your software career</p>
+<p>Built on Forem — the open source software that powers DEV and other inclusive communities.</p>
+<p>Made with love and Ruby on Rails. DEV Community © 2016 - 2026.</p>
+<p>We're a place where coders share, stay up-to-date and grow their careers.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://huggingface.co/blog/decision" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://dev.to/said_olano/structured-outputs-in-java-with-langchain4j-and-claude-records-instead-of-free-text-agp" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

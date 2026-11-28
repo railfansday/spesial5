@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Security updates for Friday</title>
+    <title>How I Built a First-Party Analytics Platform With Next.js Edge Middleware</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9628.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,20 +15,44 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Security updates for Friday</h1>
+        <h1>How I Built a First-Party Analytics Platform With Next.js Edge Middleware</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-11-28</p>
         
         <div class="article-body">
+            <img src="https://hackernoon.imgix.net/images/2jqChkrv03exBUgkLrDzIbfM99q2-6g022e3.jpeg" alt="How I Built a First-Party Analytics Platform With Next.js Edge Middleware" style="max-width:100%; height:auto; border-radius:8px;">
             
-            
-            
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://hackernoon.imgix.net/images/2jqChkrv03exBUgkLrDzIbfM99q2-6g022e3.jpeg" alt="How I Built a First-Party Analytics Platform With Next.js Edge Middleware" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Copyright © 2026, Eklektix, Inc.
-            
-            Comments and public postings are copyrighted by their creators.
-            Linux  is a registered trademark of Linus Torvalds</p>
+                <p>Design engineer, AI product engineer and founder of Lunar Computing. I build products and write about the decisions underneath them.</p>
+<p>Design engineer, AI product engineer and founder of Lunar Computing. I build products and write about the decisions underneath them.</p>
+<p>Design engineer, AI product engineer and founder of Lunar Computing. I build products and write about the decisions underneath them.</p>
+<p>Every third-party analytics tool has the same shape: a JavaScript snippet in the page, a beacon request back to a data collection endpoint, a dashboard that reads from their database. It works. It also adds a 20-50 KB script to every page, one extra network round trip, a tempting target for ad blockers, and a consent banner because the tool is now a third party processing user data.</p>
+<p>None of that is necessary. Next.js Edge Middleware runs on every request, on Vercel's edge network, before the page is served. If you capture analytics there, you have:</p>
+<p>Glint is what you get when you take this seriously. The middleware captures the analytics in the same edge function that routes the response, and writes the data to a Postgres table you own. The dashboard reads from the same Postgres. There is no separate analytics service, no SaaS bill, no cross-domain script.</p>
+<p>Next.js middleware is a single file at src/middleware.ts. It runs on every request that matches its config.matcher path. For a normal page load, that means it fires once, and it has full access to the request headers.</p>
+<p>Every idea that matters about this is in the snippet above. Let me pull them out.</p>
+<p>You do not need MaxMind. You do not need a GeoIP database. Vercel's edge network runs an IP lookup against its own tables and injects the result into headers before your middleware sees the request. x-vercel-ip-city, x-vercel-ip-country, and x-vercel-ip-region are present on every edge request at zero cost and zero latency.</p>
+<p>The equivalent lookup from a Node server would cost either a paid API call or a GeoIP database file shipped with your deployment. Vercel's inclusion of these headers is one of those platform features that you only notice when you stop using them.</p>
+<p>The country header is the single most useful field in the data model. Country plus referrer is enough to answer almost every early-stage analytics question, and it costs a header read.</p>
+<p>The obvious risk of tracking in middleware is that any millisecond spent in middleware is a millisecond added to every page's time to first byte. So the tracking must not block the response.</p>
+<p>The pattern is Promise.all(...).catch(() => {}) without an await. The fetch requests are kicked off, their promises enter the event loop, and the middleware returns NextResponse.next() immediately. The page renders while the analytics request is still in flight.</p>
+<p>On Vercel's edge runtime, background fetches persist for a bounded time after the response is returned. This gives the tracking request long enough to complete without blocking anything user-visible. If the analytics endpoint is slow or down, the page still serves in the normal time. The .catch(() => {}) swallows any error so a failed analytics request cannot surface as a page error.</p>
+<p>The trade-off is that in the rare case where the edge function is killed before the background fetch completes, you lose that one event. This is acceptable for analytics, which is inherently sampled. It would not be acceptable for a write that the user was waiting on.</p>
+<p>Middleware runs on every matched request. The matcher must exclude everything that is not an actual page view, or you get exponential noise:</p>
+<p>The negative lookahead regex /((?!_next|api|favicon.ico).*) excludes these while still matching every real page. This is also the one file in a project where the regex matters: get it wrong and your analytics double or your database fills up with asset noise. There is no easy retry; the data is already dirty.</p>
+<p>Glint fires four payloads per request: an "average" record with the user agent data, a location record, a referral record, and a traffic record. Each one goes to the same trackAnalytics endpoint and lands in a different aggregation. This shape is load-bearing for the dashboard, because the queries it drives are grouped differently:</p>
+<p>Splitting them on write means the read-side queries never have to group-by on columns that are cheap to pre-aggregate on insert. The dashboard loads in a few milliseconds because the queries are aggregating over pre-shaped rows, not filtering a firehose.</p>
+<p>The events table is small. A text column for each major field, a timestamp, a B-tree index on (timestamp, path). Aggregations use date_trunc for time bucketing. Postgres handles this fine into the millions of events; most queries finish in under 50 ms.</p>
+<p>Track single-page-app route changes. Next.js App Router handles soft navigations without a new request, which means the middleware never fires for a client-side route change. If you care about per-view tracking inside a SPA, you still need a small client-side beacon.</p>
+<p>Track interaction events. Time on page, scroll depth, form abandonment, video completion: all of these are client-side. Edge middleware only sees the initial request.</p>
+<p>For most indie products, these limits are acceptable. The 80% use case is "how many people are hitting my site, from where, through what." Edge middleware nails that one, and it nails it without a third-party script, a beacon request, or a consent banner.</p>
+<p>The analytics industry has spent a decade training us to accept that tracking costs a script tag and a beacon. It does not. The capability was always on the server: every request already knows who is asking, from where, with what headers. The only reason we put analytics in the client was that we did not have a cheap server-side place to put it. We have one now.</p>
+<p>The other thing this proves is that first-party analytics, owned by you, in a database you control, with a dashboard you built, is an order of magnitude simpler than the SaaS version. Glint is under 2000 lines of code. The dashboard charts are divs rendered with computed widths. The whole product would fit inside a weekend if you already had the middleware idea.</p>
+<p>The third-party analytics market exists partly because nobody noticed edge middleware made the problem trivial.</p>
+<p>How I Built a Self-Hosted Alternative to LaunchDarkly in 300 Lines of Code</p>
+<p>Design engineer, AI product engineer and founder of Lunar Computing. I build products and write about the decisions underneath them.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://lwn.net/Articles/1110189/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://hackernoon.com/how-i-built-a-first-party-analytics-platform-with-nextjs-edge-middleware?source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
