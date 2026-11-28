@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>The Definitive Fine-Tuning Guide for 3D Generation Models</title>
+    <title>Training a coding model to paint watercolours with TRL and OpenEnv</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9747.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,85 +15,272 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>The Definitive Fine-Tuning Guide for 3D Generation Models</h1>
+        <h1>Training a coding model to paint watercolours with TRL and OpenEnv</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-11-28</p>
         
         <div class="article-body">
-            <img src="https://huggingface.co/blog/assets/3d-lora-finetuning/thumbnail.gif" alt="The Definitive Fine-Tuning Guide for 3D Generation Models" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://huggingface.co/blog/assets/train-to-paint-with-code/thumbnail.png" alt="Training a coding model to paint watercolours with TRL and OpenEnv" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://huggingface.co/blog/assets/3d-lora-finetuning/thumbnail.gif" alt="The Definitive Fine-Tuning Guide for 3D Generation Models" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://huggingface.co/blog/assets/train-to-paint-with-code/thumbnail.png" alt="Training a coding model to paint watercolours with TRL and OpenEnv" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>TLDR; In this blog, we provide fine-tuning scripts and containers to fine-tune TRELLIS.2, a popular 3D model on your 3D assets, that can run both locally and on Hugging Face Jobs. If you are interested in fine-tuning, you can use our scripts with few arguments (assuming you updated your dataset to Hugging Face Hub) or tinker with them yourself with this repository. If you want to learn more, we go through how the script works. Let’s go!</p>
-<p>3D generation has many uses in robotics, simulation, media, and entertainment. In these fields, it is difficult to make generated objects obey strict rules and standardize model and data representations. There are many file formats, such as GLB and PLY. There are also many representations, such as neural radiance fields (NeRFs) and 3D Gaussian splatting (3DGS). Each one has different advantages and disadvantages.</p>
-<p>TRELLIS introduced a common internal representation, called a unified latent representation. Its decoders convert this representation into 3D models in the required output format. Thus, you do not have to use different models for each representation format.</p>
-<p>The same team then released TRELLIS.2, which improves the model's representation of 3D structure. But neither model gives an easy way to adapt it to a specific task.</p>
-<p>A general-purpose model, such as TRELLIS.2, can make errors in details that are important for a specific application. For example, a user may need accurate geometry for furniture models. Without fine-tuning for that task, the pretrained model can produce geometry that is insufficiently accurate. We use a subset of GSO that has 188 footwear objects for our experiment. In our initial tests, the pretrained model usually produced shoes that looked correct, but the soles were incorrect. We test whether a LoRA can make the soles more accurate.</p>
-<p>Our goal is to use the Google Scanned Objects (GSO) dataset to improve the performance of TRELLIS.2 on a specific object category. We will explain which pipeline components to fine-tune and which to leave unchanged during training. The pipeline separates structure, detailed geometry, and materials. Thus, we will fine-tune only the components that are important for our task.</p>
-<p>Choosing what to freeze matters as much as choosing what to fine-tune.</p>
-<p>LoRA, short for low-rank adaptation, fine-tunes a model by training small adapter matrices while keeping the original weights frozen. This reduces the number of trainable parameters and the memory needed for their gradients and optimizer state. We use Hugging Face’s PEFT library to add and train these adapters. For more information, read our LoRA guide.</p>
-<p>Hugging Face Jobs runs containerized workloads on cloud hardware. We use it for preprocessing and for training. To use your own GPU instead, see the local Docker commands below. Before you start, make sure that you have:</p>
-<p>Before we train, let’s look at how TRELLIS.2 generates a 3D object and where we’ll add LoRA adapters.</p>
-<p>TRELLIS.2 has five main stages: remove the image background, encode the image, predict the coarse structure, generate detailed geometry, and generate materials. The pipeline then exports the result as a textured mesh.</p>
-<p>First, BiRefNet removes the background from the input image. DINOv3-L then encodes the image into feature tokens. The generation models use these tokens to guide the 3D object.</p>
-<p>The sparse-structure flow DiT predicts the object's coarse shape. It is a diffusion transformer (DiT) that makes a small latent of size 16³ × 8. A variational autoencoder (VAE) decoder then changes this latent into a 64 × 64 × 64 occupancy grid. Each voxel in the grid shows if that location is part of the object. A voxel is a pixel in three dimensions. We add LoRA adapters to this model because its output guides the geometry stage.</p>
-<p>O-Voxel is the 3D format of TRELLIS.2. It is a sparse voxel grid. It keeps only the voxels on the object's surface. Each voxel keeps local geometry, such as a mesh vertex, and material attributes. Because the format is small, a CPU changes a mesh into O-Voxel in seconds. A GPU changes O-Voxel back into a mesh in seconds.</p>
-<p>Structured sparse latents come from TRELLIS. They keep 3D data in sparse tensors, which makes computation faster. The model uses only approximately 10% of the voxels in the grid, so it does not spend compute on empty voxels. Thus, the shape flow DiT and the texture flow DiT are sparse transformers. The sparse-structure flow DiT is a dense transformer.</p>
-<p>The shape flow DiT uses the occupancy grid and the DINOv3 feature tokens to make a latent. Another VAE decoder then changes this latent into O-Voxel geometry at a resolution of 512 × 512 × 512.</p>
-<p>We add LoRA adapters to the DiT at this stage because it controls the object's shape.</p>
-<p>In the last stage, the texture flow DiT uses the shape latent and the DINOv3 features as input. It defines the materials and textures of the geometry's surface. A VAE decoder then changes the latent into base color, metallic, roughness, and alpha values for each voxel. We do not add LoRA adapters to this stage. Our dataset has diffuse color maps, but it lacks the separate material maps this stage needs for training. Also, our problem is the shoe's shape. The base model already makes good colors and textures.</p>
-<p>Finally, the pipeline combines the geometry and material attributes into a textured mesh and exports it as a GLB file.</p>
-<p>We add LoRA adapters only to the sparse-structure flow DiT and the shape flow DiT. These DiTs control the object's shape and geometry. We freeze the texture flow DiT to keep its current capabilities.</p>
-<p>Our dataset contains diffuse color maps that include baked lighting effects. To train the texture flow DiT, we need separate material maps. The color maps in our dataset mix surface color with lighting. Thus, they are not correct targets for this training.</p>
-<p>If we train the texture flow DiT on these maps, it can learn to show lighting as a surface property. It can also forget what it learned before, a problem called catastrophic forgetting.</p>
-<p>Our subset has 188 shoes from the 1,030 objects in GSO. For a dataset this small, LoRA is a better choice than full fine-tuning. Full fine-tuning costs much more. It can also overwrite what the model already does well (its learned priors). Our configuration trains approximately 9.3 million adapter parameters in total for both targeted DiTs. We use rank 8 adapters in the attention and feed-forward (MLP) layers of the sparse-structure flow DiT. We use rank 16 adapters in the attention layers of the shape flow DiT. The rank sets the size of the adapter matrices. A higher rank lets the adapter learn more.</p>
-<p>A 3D model setup can need many dependencies and installation steps. We supply two Docker images (that you can run on Jobs or your own machine) with the necessary software. One image is for preprocessing, and one is for fine-tuning.</p>
-<p>To train your LoRA adapters and upload them to the Hub:</p>
-<p>Then we explain the fine-tuning script, its settings, and how each setting affects training.</p>
-<p>We’ll walk through three parts of the experiment:</p>
-<p>We save the preprocessed dataset so that all training runs can reuse it.</p>
-<p>The preprocessing container uses Blender to render 16 views of each object. LoRA training will use these views as conditioning images. Blender runs without a display, through the xvfb-run utility. The container also processes each object through the preprocessing pipeline. See the footwear dataset here for an example intermediate output. For our 188 objects, the full run took approximately 1 hour on an a100-large job. A compact version of the preprocessing pipeline is also available in this companion repository.</p>
-<p>For Hugging Face Jobs, we pass the following arguments:</p>
-<p>This container accepts a few more arguments (regardless of being run on Hugging Face Jobs or with Docker), that you can find documented over here. The steps taken in the preprocessing pipeline are documented in this section later.</p>
-<p>The training container loads the prepared dataset and a configuration preset or file. It records training metrics with Trackio. Use the Trackio dashboard to monitor the run.</p>
-<p>We use ‘ss’ and ‘shape’ to indicate the two modes we have for training the LoRAs. The ‘ss’ mode will finetune only the Sparse-Structure Flow DiT, whereas the ‘shape’ mode will finetune the Shape Flow DiT. Under the hood, they simply reference different config.json files to use for each stage. More details about the process is available in this section later.</p>
-<p>If you set --push-to, the container uploads adapter checkpoints to the Hub. The container accepts parameters that are also documented here for brevity. A compact script is also available in the same repository.</p>
-<p>If you want to play around and fine-tune with the already-processed dataset we have, feel free to use the following set of commands.</p>
-<p>The commands and flags are the same as for Hugging Face Jobs. Only the Docker options are different.</p>
-<p>If you want to use our already-preprocessed dataset locally on your machine of choice, use the following commands:</p>
-<p>Our trained LoRA adapters are in this repository: suvadityamuk/trellis-2-finetune-gso</p>
-<p>We use TRELLIS.2’s frozen encoders to convert the input meshes into training latents. We save these latents, so later runs do not have to encode the meshes again.</p>
-<p>We also render 16 views of each object in Blender. During training, we select one random view for each sample as the conditioning image. We keep 9 of the 188 objects for evaluation and train on the other 179. These held-out objects show whether the adapters work on objects unseen by the model during training.</p>
-<p>Some of the views that Blender rendered for one object</p>
-<p>The first snippet sets up the data. FLOW selects the flow DiT to train (ss or shape), and STEPS sets the number of optimizer steps. A batch size of 4 with 4 gradient accumulation steps gives an effective batch size of 16. Then, the snippet loads the LoRA config file for the selected flow DiT, makes the dataset in the TRELLIS.2 format, removes the held-out objects, and makes the data loader for fine-tuning.</p>
-<p>We use the peft library to insert LoRA adapters into the selected layers. TRELLIS.2 has a custom forward pass, so the standard PeftModel() wrapper does not work. Instead, we call inject_adapter_in_model(). This function adds the adapters directly to the model and keeps its custom interface.</p>
-<p>We keep the trainable adapter weights in 32-bit floating point (fp32) for numerical stability and use bfloat16 (bf16) autocasting for the forward pass. Autocasting lets PyTorch use lower precision for some operations, which decreases memory use. Autocasting does not change how the frozen backbone weights are stored.</p>
-<p>It’s important to note that our objective function here is good-old rectified flow matching (as seen in popular image-generation models like Stable Diffusion 3, Flux 2, and others). TRELLIS.2 used the same objective in pretraining, so it is a good choice for fine-tuning. For the theory, read this blog about flow matching.</p>
-<p>We update only the LoRA parameters in the sparse-structure and shape DiTs. All original model weights remain frozen.</p>
-<p>The snippets below show the core training loop for one stage. They are simpler than the container code and do not include some setup steps. For the full workflow, use the container commands.</p>
-<p>We initialize the optimizer and load DINOv3 to extract features from the input images.</p>
-<p>We then follow these steps within the training loop:</p>
-<p>The training loop computes the loss and updates the adapter weights. Gradient accumulation adds the gradients from 4 small batches before each optimizer step. Gradient checkpointing saves GPU memory by recomputing some intermediate values during backpropagation. The outer loop runs for a given number of optimizer steps, whereas the inner loop accumulates gradients over a set of batches.</p>
-<p>For each batch, DINOv3 encodes the conditioning image. For classifier-free guidance (CFG) dropout, the loop sets the conditioning to zero for a random fraction (p_uncond) of the samples. Then, it calculates the flow-matching loss with bf16 autocasting. After the inner loop, it clips the gradients to prevent very large updates and does an optimizer step. It logs the loss every 10 steps and saves an adapter checkpoint every 500 steps.</p>
-<p>We trained two adapters: one for the sparse-structure DiT and one for the shape DiT. The LoRA config files in the container image contain the full training settings: ss_flow_lora_gso.json for the sparse-structure flow DiT and slat_flow_img2shape_lora_gso.json for the shape flow DiT. Each run used one A100 80 GB on Hugging Face Jobs. The sparse-structure run took 7.2 hours, and the shape run took 3.6 hours.</p>
-<p>The training loss of the sparse-structure flow DiT falls quickly at the start, then more slowly. The loss of the shape flow DiT stays at approximately the same level. These curves show how the training objective changes, but they do not directly measure the quality of the generated geometry.</p>
-<p>Flow-matching loss varies with the sampled objects, noise, and timesteps. To find out if fine-tuning improves the geometry, we must also compare outputs on the held-out objects.</p>
-<p>The figure below compares outputs for five of the nine held-out objects. It shows the input image, the base model’s generated output, the base output after a rotation adjustment, the output with the footwear adapters, and the reference scan. In these examples, the soles from the fine-tuned model are closer to the scans.</p>
-<p>We also use three metrics to evaluate the geometry on the test set:</p>
-<p>In the chart’s nine-object comparison, the base model has a mean F-score of 0.276, compared with 0.803 for the model with the footwear adapters. Chamfer distance falls from 0.174 to 0.033, and normal consistency rises from 0.530 to 0.804. With both adapters, the F-score is better on all nine held-out objects.</p>
-<p>For the statistics of all runs, see this Trackio space.</p>
-<p>Phew, so there we go! We fine-tuned TRELLIS.2 for footwear generation by adding LoRA adapters to the two model components that control geometry. We prepared the data once, trained the adapters in separate jobs, and evaluated the outputs on held-out objects.</p>
-<p>The main lesson is to select a training target that agrees with the problem and the data that you have. For this experiment, we fine-tuned the structure and shape stages and froze the texture stage.</p>
-<p>Next, we can examine if the same choices help other 3D generation models, such as Pixal3D and UniLat3D.</p>
-<p>Gaussian-splat and world-generation models, such as HunyuanWorld 2.0 and NVIDIA Lyra 2.0, are also possible next steps. Their representations and training pipelines can need different methods.</p>
-<p>Thank you for following along, and see you in the next one! 👋🤗</p>
-<p>Visualize how noise transforms into images in your browser</p>
-<p>An interactive guide to 3D representations.</p>
-<p>You used the trainer given in the trellis2 repo and claim that this is something new? also I tried in kaggle and it doesnt work???</p>
-<p>An interesting application of LoRA for adapting models to specialized 3D generation tasks. It demonstrates how parameter-efficient training can make model customization more accessible without requiring the resources associated with full fine-tuning. Understanding the differences between LoRA, full fine-tuning, and other adaptation strategies is important when selecting an approach for a particular use case. This guide on LLM fine-tuning techniques provides additional insights into these methods and their trade-offs.</p>
-<p>Visualize how noise transforms into images in your browser</p>
-<p>An interactive guide to 3D representations.</p>
+                <p>On 23 August, Surya
+Narreddi posted a beautiful video
+of watercolours painted by a language model. The model writes JavaScript through
+p5.brush, a library that "adds natural
+drawing tools to p5.js". The video went viral fast, over 1.5M views at the time of
+writing.</p>
+<p>The video came with a blog
+post explaining the training
+behind an earlier and narrower stage of the project, close-up flowers rather than the
+full compositions in the video, sadly without open artifacts yet. His site says a full
+technical report is coming, so ensure you follow him. The original idea is his, coming from the art and design side, where his skills are way beyond mine. My attempt is on the engineering side, reproducing the recipe in the open with every piece published.</p>
+<p>Note: for the context behind the project, told by Surya himself, watch this
+video of his thesis.</p>
+<p>In this article I try and reproduce his idea with TRL and
+OpenEnv. The reference pool dataset, the RL
+environment, the training scripts and the trained models, all open.</p>
+<p>The whole pipeline runs on Hugging Face, end to end:</p>
+<p>Once the two Spaces are up, the recipe is one command. Duplicate the
+environment and the
+scorer model, set two
+environment variables for the reward mix, and launch:</p>
+<p>The rest of this article is the story of getting there, and every piece is in the
+repo.</p>
+<p>I have followed the original blog step by step, and only changed something when strictly needed. Every idea of my own went into a list instead of into the experiment, and that list became "What I would try next" at the end, next to the full list of published artifacts. If you have already read his post, the framing and
+the reward design will be familiar. The new material is the open implementation, the
+hand-rated pool, and three reward mixes trained and compared, and it starts at The RL
+environment you need to build.</p>
+<p>The paintings look loose, imperfect, handmade, at a moment when image models produce perfect (statistically average) pictures. My guess is that this contrast is a big part of why the video went
+viral. It reminded me of the early days of generative AI art, when the point was
+to explore the medium. DeepDream (2015) was a debugging tool that people turned into art, works like Edmond de
+Belamy (2018) came from artists probing
+what a GAN could do, and artists like Mario Klingemann spent those years making dreamy portraits with neural networks.</p>
+<p>This project feels closer to those early days. In his thesis, Surya describes the path
+that led here. He started by prompting text-to-image models, where the prompt is the
+only lever you can pull, and more detail buys more control only up to a point. Training
+the model itself goes further. The
+other half of the idea is the medium. The model writes a program of about 150
+lines of JavaScript that paints the image. That model output is code. You can read it, edit it and run it
+again, and the decision behind each brushstroke is visible. And the style comes from a
+restriction where the model is only allowed ten of the library's methods. More on that below.</p>
+<p>In that same period, Anna Ridler
+photographed thousands of tulips, hand-labelled every one, exhibited the dataset itself
+as the artwork, and later trained a model on it. I found her work through the references
+AI agents brought back while building this project and loved it because this
+project does something very similar by curating a set of images by hand, and then training against them.</p>
+<p>Most of the recent RL work on language models uses rewards you can verify. For example, math problems with a known answer, code that passes tests, or graders that are right or wrong and cheap to run. This project is closer to the older exception, RLHF, where the model learns a reward model from human preferences.</p>
+<p>Here the reward is aesthetic preference. There is no correct answer. The real question
+of the project is whether you can do RL over taste.</p>
+<p>The reward, as his blog defines it and as the RL environment I built implements it:</p>
+<p>HPSv3 is an open 7B preference model. Give it an image and a text description, and it returns
+a score for how much a person would prefer that image. It was trained on a large set of
+human choices between pairs of images, so its score is an average of many people's taste. The pairwise judge is
+Qwen3-VL-30B-A3B-Instruct, a
+general vision model called through HF Inference Providers. The pairwise judge sees the candidate
+painting
+next to four references randomly selected from the pool, guided by a written description of what to weigh (bleeds, translucent washes, soft edges),
+each comparison in both presentation orders, and its score is the share of comparisons
+the candidate wins. Its only standard is the pool, so its score is my taste, as encoded
+in those ratings.</p>
+<p>Those are the weights Narreddi converged on. The pool defines taste here. That moves the work from tuning hyperparameters
+to building the set that decides what is beautiful.</p>
+<p>I trained three runs with this reward. They differ only in how the weight splits between
+the two model judges:</p>
+<p>I started with hps-only to validate that the pipeline could learn at all. Once the reward was going up and the metrics were healthy, there was no reason to run it longer, so I launched the two longer runs instead. The question that the longer runs ask is how much of HPSv3's power can you hand to the pairwise judge? The more weight the judge carries, the more
+the reward means my taste instead of everyone's, and the harder it should be to climb. Incidentally, if you push it far enough or your style is too far from the average, the model could stop entirely.</p>
+<p>Fortunately, it did not stop and both runs with the pairwise judge on learned too. The hand-rated pool
+can steer the policy, at least as far as the metrics and the final paintings show. The
+numbers are below.</p>
+<p>Disclaimer. If we use a frontier model, it can already generate the JavaScript code that paints watercolour from a prompt. That's the starting point. The work here is about teaching a smaller model to do it combined with a person's own artistic preferences.</p>
+<p>The environment wraps everything that sits between the model and the reward, including the JavaScript library that the model uses for painting, the system prompt that restricts it, the headless Chromium that renders each sketch, and the gate that rejects cheats.</p>
+<p>The library does more of the work than it seems.
+p5.brush, by
+@acamposuribe, simulates a medium rather than drawing
+shapes: pigment bleeds past the edges of a fill, paper has texture, strokes have mass,
+flow fields drag brushwork around. When the model calls brush.fillBleed(0.25) it is deciding how far the ink
+runs.</p>
+<p>Note. The author of p5.brush had been trying to teach a machine to paint long
+before any of this. In 2022 he made a generative art series that hides a diary about
+teaching p5.js to draw like a child: "It is barely able to use the crayons [...] It
+cannot follow simple commands. I'm done for today, very infuriating." The series was
+meant to have three pieces, and he made two. When Surya's video went viral, he
+quoted it, sharing that diary
+and saying this work is the third piece arriving on its own.</p>
+<p>p5.brush exposes 47 methods. The prompt allows 10: scaleBrushes, noStroke, fill, noFill, fillBleed, fillTexture, beginShape, vertex, endShape and circle. What the other thirty-seven add, lines, hatching, custom brushes, would break the watercolour look. With these ten the model can only paint filled shapes, and the library adds the bleed to every one of them.</p>
+<p>His blog post saved me a lot of time I could have wasted iterating on the prompt. 
+A long API reference makes the model
+invent methods that do not exist, and his 200 GEPA iterations converged on a strict
+allowlist with no documentation. I saw the same failures and wrote the allowlist by
+hand. My only addition to that recipe is one sentence: paint
+each petal two or three times, a big pass first and a smaller, more opaque one inside
+it. This small change made my outputs a lot more colorful.</p>
+<p>Note. If it's the first time you hear about
+GEPA, it is an automatic prompt optimizer.
+A language model reflects in plain words on where the current prompt failed and
+proposes a better one, and the loop repeats.</p>
+<p>The gate is the final piece. The sketch has to compile, use the library instead of direct p5 calls, put real pigment on the canvas, and not try to trick the scorer, for example by writing text on the canvas.</p>
+<p>The pool consists of 178 paintings divided into
+two tiers based on my personal preferences, love and okay. All of them are actually generated by a model. Four open-weight models,
+called through Inference Providers, wrote p5.brush sketches, each one working from a
+real, openly licensed photo of a hibiscus from iNaturalist. A vision model gave written
+feedback on every sketch, over three refinement iterations. Every final render was then rated one at a time, by me, and 178 made the cut.</p>
+<p>Here I chose four different families of models to test their different styles. These four were the open models that produced a valid sketch every time in a quick reliability check, and two other candidates were dropped for failing it. If you want to produce your own pool, you might choose others.</p>
+<p>The tiers do real work in the reward. When the pairwise judge draws four references,
+half come from love and half from okay, so the policy always faces some rivals it
+can sometimes beat, and a win pays the same against either tier. This is one of my few
+deliberate changes: the original compares against its top tier only, and I kept the
+easier tier in the draw so a weak early policy still gets signal.</p>
+<p>No human-made painting is in there, which is a real limitation. p5.brush is a niche
+library, and the human work that exists in it with accessible code is a handful of pieces, nowhere near what a training corpus
+would need, as his blog also notes.</p>
+<p>The interesting idea here, as I've already discussed previously, is that the model will learn to imitate what the pool contains. If we point the environment at a different dataset, the reward would automatically change without touching a single line of code. For the dataset I generated and openly share, I also include the source sketch.</p>
+<p>If we look closer at the judges, the two of them answer different questions. HPSv3 decides whether it is a flower, and
+the pairwise judge decides whether it is well painted in the style I chose.</p>
+<p>Before anything worked, there was a long stretch of flat reward curves. If you've tried to reproduce a research paper/blog without open artifacts, you probably can relate. Every run
+tested what I thought was a reasonable theory about what was wrong. A run takes a lot
+of time, so I queued the next one while still going through the last one's results. As always, starting from something easier that works and then building on top of that was the answer.
+A simple control task, with no browser and no judges, was the first attempt that learned, and the reason was that my learning rate was just too low.</p>
+<p>Another change that cost me time to find was adjusting the LoRA parameters correctly. The usual target_modules list assumes a dense model, and Qwen/Qwen3.5-35B-A3B is a mixture of experts that names most of its projections differently, so the adapter was training ten layers out of forty. I solved this by changing it to all-linear, which reaches every linear layer. The routed experts in this architecture are fused tensors that even all-linear leaves frozen, but everything else gets an adapter, and that was enough to learn.</p>
+<p>The fix was four changes in TRL's GRPOTrainer:</p>
+<p>These four changes unlocked the first successful run (hps-only), with the reward clearly improving.</p>
+<p>With that configuration, all three runs learn. Both judge runs were launched for 200 steps and stopped at 110, with the reward still climbing slowly. A step takes fifteen to eighteen minutes, and the comparison between mixes was already stable, so I stopped both to save compute. Mean group reward over the first and final third of each run:</p>
+<p>The three curves line up with how much weight my taste carries. The more the judge
+weighs, the lower the start and the noisier the climb. judge-led spent its first thirty steps nearly flat
+before it moved. It is the same move that solved the debugging. Shrink the problem until
+something learns, then add the hard parts back one at a time.</p>
+<p>The pairwise judge term itself climbed in the two runs that used it. The model wins more
+comparisons against the pool as training advances, which is the claim hps-only could
+not make. No group in any run collapsed to identical rewards, the GRPO failure mode that
+kills the gradient. For the curious, the per-metric curves (HPSv3, paint coverage,
+entropy) are in the
+repository as CSV.</p>
+<p>The full launch command, the hardware and the two environment variables that turn this
+into the other two runs are in the
+recipe.</p>
+<p>In every run, the first thing the model learned was to stop producing bad
+paintings, the near-blank canvases and shapeless washes that score under 0.3 in total
+reward. In
+hps-only, three quarters of the rise in the group mean comes from bad paintings
+becoming rare. In the judge runs the collapse is even steeper: rollouts under 0.3 fall
+from 99 to 16 across judge-led's thirds, and from 37 to 4 in hps-led.</p>
+<p>This is why the obvious visual, the best painting of each step, shows almost no difference in
+hps-only. It moves +0.034 across the run while the median moves +0.155. The
+learning is visible in the middle of the distribution.</p>
+<p>What the pairwise judge changes is the top. In hps-only, paintings got more
+reliable without getting better. The quality of the good ones added just +0.03 to the
+group mean, and once HPSv3 saw petals around a centre and a stem, it stopped asking for
+more pigment. With the judge on, the other half of the story appears. Better here means closer to
+the pool, so closer to what I rated as "good" or something I liked more. That added +0.12 in judge-led and +0.16
+in hps-led, the best of each step rose too, and
+paint coverage doubled in both runs (0.11 to 0.23, and 0.13 to 0.30) where hps-only
+barely moved it. With a reference left to beat, a good painting can still get better,
+and the model starts being rewarded for using more pigment.</p>
+<p>One more finding. The model ignores an explicit instruction, and it is right to. The
+system prompt asks for fifteen to thirty filled shapes. If we look at the real mean, it is between 7 and 9, and
+n_shapes barely correlates with reward in any run (+0.000, −0.14, +0.07). The policy
+is not rewarded for obeying that sentence, so it does not obey it.</p>
+<p>There is also a ceiling on the hps-only route. If every rollout matched its good
+ones, that run's mean would sit at 0.771. Whether more steps would break it is
+an open question.</p>
+<p>The paintings also show something that the tables miss. Within each run, they all look
+similar. As training advances, the rewards inside each group get closer together, and the
+median paintings in the opening video look like takes of the same flower. That is GRPO
+doing what it is designed to do with a pool built from one subject. The pool decides
+what counts as variety, the same way it decides what counts as quality. If the reward
+only pays for matching one flower, the model learns to paint that one flower. More diverse output would need a
+more diverse pool, and building one is more curation work. Surya's newer compositions are an example of this. Alex Yango's animal
+paintings are the same recipe with
+different choices in the pool. This is the biggest difference between an aesthetic
+reward and a maths grader. Behind the number there is a very human job, deciding what
+belongs in the reward set. Jason Liu's essay on
+taste says the general version in one
+line. AI shifted the bottleneck from making to noticing.</p>
+<p>Surya closes his blog with some of his favourites. Instead of picking mine, below is a
+wall with the 178 paintings the reward scored highest across the two judge runs, the
+same number the reference pool holds, in no particular order. Open it and pick your own.</p>
+<p>To choose, you looked at many and kept a few, and that is exactly the job that built the
+reward of this project. Every painting of every run, with its sketch and its reward, is
+in the rollouts datasets, and browsable in this gallery.</p>
+<p>Since the reward was partly based on my taste, it is fair to close with my verdict as a viewer. To my
+eye, judge-led is the run that ends up the most diverse and the most artistically
+interesting. hps-led paints convincing watercolours, but its best ones share a soft,
+wet-on-wet look that is almost a style of its own. hps-only converges the hardest, and
+most of its paintings settle on the same colours. You can judge for yourself in the
+gallery, which has every painting of
+every run, sortable by step and by reward.</p>
+<p>This project is mostly infra. A run needs a trainer, two Spaces, an inference router and
+a websocket to stay healthy for hours straight, and every piece that fails quietly turns
+into a wrong number somewhere else. Half the work is checking that the number you read
+matches what actually happened.</p>
+<p>Failures of the infrastructure were entering the reward as zeros. A render that
+timed out or a scorer that did not answer scored the same as a bad painting, 0.0 inside
+the group. Across all my runs that was about 1.5% of rollouts, and in the worst run it
+reached 5.2%. That trains the model on noise, so those paths now
+return None and the rollout is excluded from the group.</p>
+<p>I also found a bug in OpenEnv, and sent the fix upstream. The client keeps one
+persistent websocket, and a socket closed by the far end stayed cached, so every later
+call failed even though the environment was healthy. It cost me two half-finished runs
+to find it. The fix is submitted
+upstream, and the runs launched with
+it have been running clean since.</p>
+<p>The reward of a step depends on which references it drew. The pairwise judge
+samples four references per step, so every step faces a different set of rivals, and
+some draws are simply harder. GRPO itself is mostly safe, because advantages are
+computed inside the group and a hard draw moves the whole group together. The curve I
+was reading was not safe, and some of what looked like a bad step was just a hard draw.
+The image above is one example. Step 12 scored half a point below step 11 mostly because
+it drew the hardest references of the run, while the paintings themselves look close.</p>
+<p>Rounded numbers, and only for the runs that finished.</p>
+<p>A step is eight rollouts and takes fifteen to eighteen minutes, of which 70 to 80% is
+rendering. A single render takes 69 to 96 seconds against a 90 second deadline. Part of that is
+expected, the Space has no GPU, so Chromium renders the WEBGL canvas in software and
+p5.brush's bleeds and textures are heavy pixel work. Even so, I expected it to be
+faster, and I have not found the full cause.</p>
+<p>A scorer can cost more than the training that uses it: HPSv3 has to be up for the whole
+run, so pause the Space, or set its sleep timer, when the run ends.</p>
+<p>Everything runs on HF
+Jobs, with the environment as
+a Docker Space and metrics in
+trackio.</p>
+<p>The rule of this project was to reproduce the recipe with every resource open, not to
+improve it, so a list of untried ideas piled up along the way. These are the ones I
+would actually try, in order of how much evidence there is.</p>
+<p>Multi-step, and letting the model see what it paints. This is the first thing I
+would try. The original blog trains single turn, so I trained single turn, and in this
+setup the model paints with its eyes closed. No image ever goes in, and the only
+feedback it gets is one number. The evidence that a feedback loop works is the pool
+itself. The reference paintings came from models iterating three rounds under a vision
+critic, and the later rounds are better. The material that defines the reward was made
+with a loop the policy never gets.</p>
+<p>Smaller models. There is evidence that 35B is more than needed. In my side
+experiments a 4B already wrote valid sketches that passed the gate. If a 4B can learn
+this, the cost of the experiment drops by an order of magnitude.</p>
+<p>Other ideas on the list are SFT on the pool sources before starting RL, rewarding pigment
+explicitly, moving the judge's reference mix from easy to hard as the run advances until
+only love remains, widening the ten-method allowlist for more visual range (my
+attempts on this crashed more sketches and broke the watercolour look), and checking how consistent the pairwise judge really is by
+scoring the same image twice.</p>
+<p>And the method is not specific to flowers. Alex Yango painted animals with the same
+mechanism, and Brendan Hogan
+trained canvas animations
+against a pool of hand-rated clips. I had also played with something similar before using Simon
+Willison's pelican
+benchmark, where code is
+rendered to an image and scored.</p>
+<p>And underneath all of it sits the question this project cannot close. 178 paintings
+made by models define what this trained model considers beautiful. The pool is the bottleneck,
+and it is the part of the pipeline with no principled answer.</p>
+<p>For anyone reproducing this, there are two deliberate divergences from Narreddi's
+recipe, both argued earlier in the article:</p>
+<p>The rest, all-linear for the LoRA, infrastructure failures returning None instead
+of 0.0, stopping the judge runs at step 110, are decisions I had to make along the way
+because his blog does not specify them. His implementation is not published, so
+I cannot tell whether they match his choices or diverge from them.</p>
+<p>The per-rollout numbers in this article can be recomputed from the published datasets.
+Nothing here depends on any Space staying switched on.</p>
+<p>The method and original idea are Surya Narreddi's. The library is Alejandro Campos Uribe's.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://huggingface.co/blog/3d-lora-finetuning" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://huggingface.co/blog/train-to-paint-with-code" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

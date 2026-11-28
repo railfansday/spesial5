@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>How WinHelp files work</title>
+    <title>Node.js Hosting Between Serverless and VPS: Predictable Costs Without Cold Starts</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9979.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,39 +15,59 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>How WinHelp files work</h1>
+        <h1>Node.js Hosting Between Serverless and VPS: Predictable Costs Without Cold Starts</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-11-28</p>
         
         <div class="article-body">
+            <img src="https://uploads.sitepoint.com/wp-content/uploads/medium_Node_js_Hosting_Between_Serverless_and_VPS_Predictable_Costs_Without_Cold_Starts_586b210a2d.webp" alt="Node.js Hosting Between Serverless and VPS: Predictable Costs Without Cold Starts" style="max-width:100%; height:auto; border-radius:8px;">
             
-            
-            
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://uploads.sitepoint.com/wp-content/uploads/medium_Node_js_Hosting_Between_Serverless_and_VPS_Predictable_Costs_Without_Cold_Starts_586b210a2d.webp" alt="Node.js Hosting Between Serverless and VPS: Predictable Costs Without Cold Starts" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>I wanted Paperback to be able to open some old WinHelp .hlp files I had laying around, so I wrote libhlp, a pure-Rust reader for them. I had my wisdom teeth out on a Friday morning, spent the rest of that day completely out of it, and then woke up Saturday and did this instead of resting like a normal person. Recovering patients make great decisions.</p>
-<p>Microsoft never documented the format, but Manfred Winterhoff did, in helpfile.txt, which ships alongside his decompiler, helpdeco. Between those and poking at real files, I worked out the format, and Claude wrote a lot of the actual Rust.</p>
-<p>A .hlp file starts with the magic number 3F 5F 03 00, followed by the position of its internal directory. A help file is really an archive, and that directory lists the files inside it. Most of them have names starting with a pipe: |SYSTEM holds the title and settings, |TOPIC holds the text, |FONT holds the fonts, |CONTEXT holds the topic names, and pictures live in files like |bm0.</p>
-<p>The directory is a B+ tree, and so is every other index in the file, all with the same page layout.</p>
-<p>All the text lives in |TOPIC, which is cut into fixed-size blocks. Each block can be LZ77 compressed, and positions in the file count bytes of the decompressed text, not of the file itself. Every block also takes up the same amount of that address space whether it fills it or not. In a typical file, each block gets 16 KB of space and only decompresses to about 4 KB, so reading has to skip the gap to the next block.</p>
-<p>Inside the blocks, the text is a linked list of records. Some records start a new topic, and the rest hold its paragraphs, each with a formatting part and a text part. The text part can be compressed a second time, which is where it gets fun.</p>
-<p>WinHelp's LZ77 is about as simple as compression gets. The data comes in groups: one flag byte, then up to eight items. Each bit of the flag byte, lowest first, says whether its item is a literal byte or a back-reference. A back-reference is two bytes, with 12 bits of distance and 4 bits of length:</p>
-<p>The length is stored minus 3, since anything shorter isn't worth a back-reference. A distance of 0 means "repeat the byte I just wrote", and since the copy can read bytes it's still writing, x followed by a back-reference of length 5 becomes xxxxxx.</p>
-<p>One fun quirk: some real files have back-references that reach behind the start of the data, where there's nothing to copy yet. helpdeco keeps its 4 KB window in a buffer that starts out full of zeroes, so those references just copy zeroes, and the files come out right that way. libhlp starts its window out zeroed too, instead of treating it as an error or reading off the front of the buffer.</p>
-<p>On top of LZ77, a help file can swap its most common phrases for short codes, and there are two versions of this.</p>
-<p>WinHelp 3.1 keeps the table in |Phrases. In the text, any byte from 1 to 15 starts a two-byte code, and every other byte is just itself:</p>
-<p>The lowest bit of the code says whether a space follows the phrase. Phrases usually end at a word, so that saves a byte most of the time.</p>
-<p>The Windows 95 help compiler added a fancier scheme, called Hall compression, with the phrases split across |PhrIndex and |PhrImage. Here, the lowest bits of each byte say what kind of byte it is. If the lowest bit is clear, the rest of the byte picks one of the first 128 phrases, so the most common ones fit in a single byte. Ending in 01 starts a two-byte code for the rest of the table, 011 starts a run of literal bytes, 0111 means a run of spaces, and 1111 means a run of zero bytes. For the runs, the upper bits hold the length minus one, since a run of nothing would be a wasted byte.</p>
-<p>|PhrIndex doesn't store where each phrase starts. It stores how long each one is, packed into as few bits as it can get away with. Each length is a unary count in steps of some power of two, followed by the remaining low bits to add on top. The step size is set once for the whole file.</p>
-<p>My first version always read at least one remainder bit. That works until a file uses a step of one, where there's no remainder to store. Then every length reads one bit too many, and everything after the first phrase is garbage. The fix was a single bits > 0 check.</p>
-<p>When a help author wrote a topic, they gave it a context string, a name like SaveFile. You'd expect a link to store the position of the topic it points to, but it actually stores a hash of the target's name. To follow a link, you hash its target name the way WinHelp does and look the result up in |CONTEXT, which maps hashes to positions.</p>
-<p>Each byte goes through a lookup table that gives uppercase and lowercase letters the same values, so links are case insensitive. The table's entries are signed, so anything at or above 0x80 subtracts instead of adding. Get that wrong and almost every hash still comes out right, so it's really easy to miss. Oh, and an empty name hashes to 1, not 0, because that's what WinHelp does.</p>
-<p>Text doesn't store its own formatting. A paragraph says "switch to font 4", and |FONT says font 4 is the bold one. Links are drawn the same way. WinHelp underlines a link by switching to an underlined font, so libhlp has to tell that underline apart from underlining the author actually asked for.</p>
-<p>WinHelp is older than Unicode, so text is stored in whatever Windows code page the author used, which might be a double-byte one for East Asian languages. Sometimes the file's language ID says which one. When it doesn't and the text is mostly non-ASCII, libhlp guesses the code page from the text itself.</p>
-<p>Then there's WinHelp 3.0, the version from Windows 3.0, which is different enough to almost be its own format. Its topic blocks are 2 KB and never compressed, its records give the distance to the next record instead of its position, its topic headers are 12 bytes instead of 28, and its links point at topic numbers instead of hashes. libhlp reads it, but it took its own commit.</p>
-<p>And then there are the files that only share the extension. Borland's help compiler and MS-DOS QuickHelp both made .hlp files that have nothing else in common with WinHelp, so libhlp just turns those away.</p>
-<p>It reads the text, titles, tables, emphasis, links and pictures of every WinHelp version I know of, from 3.0 to the Windows 95 compiler, and it bounds checks everything. Paperback uses it to open .hlp files, so if you've got an old one sitting around, now you can read it.</p>
-<p>Posts are licensed CC BY 4.0. The site's code is MIT licensed.</p>
+                <p>Have 30-200 Employees? Make $50k-$500k selling your data for AI Training.</p>
+<p>Have 30-200 Employees? Make $50k-$500k selling your data for AI Training.</p>
+<p>Stay up to date with AI tools, model releases, and developer workflows that matter.</p>
+<p>The first sign of trouble is rarely a crash. It is the invoice.</p>
+<p>A small team ships a Node.js app on a serverless platform because it is quick to set up. Traffic grows, and the bill grows with it, in ways that are hard to forecast. Some visitors also wait a beat longer for their first response, because the function has to start up before it can answer.</p>
+<p>The usual alternative is a virtual private server (VPS). The price is fixed, but the work is not. Someone has to patch the operating system (OS), configure the web server, renew SSL certificates and keep backups running.</p>
+<p>Between the two sits a third option: managed hosting for Node.js. Here is how the three compare, and how to choose.</p>
+<p>Platforms such as AWS Lambda charge for what runs. Lambda's event functions are priced on the number of requests and on duration, measured in GB-seconds, and the memory you choose sets the CPU and the cost per second.</p>
+<p>That suits small or spiky workloads. A new app with little traffic can sit inside the free tier, which covers one million requests and 400,000 GB-seconds a month.</p>
+<p>The surprises come with growth. Billed duration is multiplied by the number of requests, so even small inefficiencies in a handler can turn into significant costs at scale.</p>
+<p>Then there is the cold start. When the platform has to create a new execution environment, the first request waits. AWS's own decision guide puts Lambda cold starts at roughly 100 milliseconds to over 1 second.</p>
+<p>Since August 2025, AWS bills for that initialization (INIT) phase across all function configurations, so a cold start now shows up on the invoice as well as in the response time.</p>
+<p>AWS's own analysis found they occur in under 1% of invocations, so steady traffic makes them far less. For a checkout page that does hit one, it is still a pause the customer feels.</p>
+<p>There are fixes. Provisioned concurrency keeps functions initialized and ready, but it is billed for the time it is enabled. Newer options let one execution environment handle several requests at once, which means fewer cold starts.</p>
+<p>Limits matter, too. A Lambda function can run for 15 minutes at most, and accounts start with a default of 1,000 concurrent executions. Long-running jobs need a different home.</p>
+<p>A VPS fixes the pricing problem. A plan costs the same every month, whatever traffic does.</p>
+<p>On an unmanaged VPS, the team owns everything above the hardware. That means operating system updates, a firewall, a web server such as NGINX in front of the app, a process manager such as PM2 to restart it if it crashes, SSL certificate renewals and backups that someone has to test.</p>
+<p>None of it is exotic. All of it is a job. Left undone, it is how small teams end up with unpatched servers and no way to restore one.</p>
+<p>For a team without a sysadmin, the real price of a VPS is the hours.</p>
+<p>Managed Node.js hosting sits between the two. The app runs on a persistent infrastructure, so there is no scale-to-zero and no cold start between requests. The price is a flat monthly plan. The provider handles the work around it.</p>
+<p>Cloudways Velocity is one example. It patches the OS, manages SSL and domain mapping, and runs backups automatically.</p>
+<p>The stack is NGINX and PM2, pre-configured with caching, and PostgreSQL is provisioned on all plans. Deployment is by Git push with built-in CI/CD, and a WAF, malware protection, DDoS mitigation and Cloudflare Enterprise CDN are included.</p>
+<p>It ships presets for 12 project types, including Next.js, Remix, Express, Fastify, Astro, Nuxt, Angular and n8n. Anything that builds to SSR or a static bundle and starts with a Node command can run under "Other". Runtime versions are selectable, with Node.js LTS 22.x and 24.x listed.</p>
+<p>The trade-off is scaling. Velocity scales vertically: you pick a server size and move up when the app outgrows it. A traffic spike beyond that server's capacity is a capacity problem, not something the platform absorbs by adding instances.</p>
+<p>Look at the traffic first. If it comes in bursts with long quiet gaps, serverless often wins. If it is steady, a server is usually simpler to reason about.</p>
+<p>Take one handler and keep the assumptions the same throughout. Each request runs for half a second on 1 GB of memory. The rates are AWS's published x86 prices: $0.20 per million requests and $0.0000166667 per GB-second, after the free tier, as shown earlier.</p>
+<p>Now compare Velocity's plans, which use a pay-as-you-go model billed on an hourly basis according to the selected plan, ranging from Starter at $20 a month (2 GB RAM, 2 vCPU, 5 apps) to Business at $400 (64 GB RAM, 16 vCPU, 150 apps). More importantly billing is strictly tied to the server plan rather than incoming traffic, a sudden spike in visits will not automatically raise your hourly compute rate.</p>
+<p>The Lambda figures leave out API gateway charges, data transfer and logging. A single server has a ceiling, so load-test before assuming one plan carries 100 million requests.</p>
+<p>And Velocity has metered extras: $0.033/GB for offsite backup storage, $0.02/GB for CDN bandwidth beyond the plan's allocation, and $1 per 10 GB of extra disk.</p>
+<p>If you want to test managed hosting, you can try Cloudways Velocity during Black Friday with the promo code BFCM802 for 80% off for 2 months plus unlimited migrations, valid through December 4, 2026.</p>
+<p>The point is the shape, not a winner. Serverless cost tracks usage. A server's cost tracks its size. Choose the one you can forecast.</p>
+<p>The strongest case is also the most common one: steady traffic, a small team and a budget that has to be forecast.</p>
+<p>When cloud hosting costs have to fit a budget, a flat monthly plan beats a meter. Velocity's plans give you Node.js hosting with predictable pricing, so finance can see the number in advance and it does not move with every spike.</p>
+<p>Because the server stays on, there is no cold start between requests, and the first visitor after a quiet spell is not left waiting.</p>
+<p>Cloudways says Velocity patches the operating system, manages SSL and domain mapping, and runs backups automatically. The people who built the product keep building it.</p>
+<p>APIs, full-stack apps and automation workflows such as n8n need a process that stays up. A persistent server is built for exactly that.</p>
+<p>When the app outgrows its server, you move up a size, and you can move back down if you don't need it.</p>
+<p>For most small teams, that adds up to a simple choice. Velocity trades the theoretical ceiling of serverless for something many teams value more: costs they can forecast and an app that stays ready, without a DevOps hire.</p>
+<p>Teams whose traffic is extreme, or who need code running at the edge, may still prefer a specialist platform, but that is the exception.</p>
+<p>Serverless is strongest when work is irregular. A VPS is strongest when you want control and have the time. Managed Node.js hosting suits the large group in between: teams with steady traffic, a small headcount and no appetite for server upkeep.</p>
+<p>Teams looking for managed hosting can explore Cloudways Velocity to deploy and scale Node.js applications efficiently.</p>
+<p>Mansoor Ahmed Khan is a Senior Customer Editorial Manager at DigitalOcean, where he applies his background in linguistics and literature to a unique craft: turning customer success stories into powerful strategic assets. He works closely with different teams to uncover the most genuine user experiences, then uses his precise understanding of narrative and language to shape these stories. His focus is on ensuring every story is not just authentic, but also clearly communicates the real-world value of the platform, building a trustworthy bridge between the customer's voice and the company's message.</p>
+<p>Get the freshest news and resources for developers, designers and digital creators in your inbox each week</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://quin.fyi/posts/how-winhelp-files-work.html" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.sitepoint.com/nodejs-hosting-serverless-vs-vps-predictable-costs/?utm_source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
