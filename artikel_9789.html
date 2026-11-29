@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Spotify September Outage: What we learnt</title>
+    <title>Microsoft 365 Backup stretches recovery window to ten years</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9789.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,47 +15,53 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Spotify September Outage: What we learnt</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-11-28</p>
+        <h1>Microsoft 365 Backup stretches recovery window to ten years</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-11-29</p>
         
         <div class="article-body">
-            <img src="https://images.ctfassets.net/p762jor363g1/5Pj1XJpttH7jTwoNtzp0JK/6fe349c743b3f334580c783ee71b7804/tools-orange-c-cream.png" alt="Spotify September Outage: What we learnt" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://image.theregister.com/232945.jpg?imageId=232945&amp;x=0&amp;y=25.83&amp;cropw=100&amp;croph=71.67&amp;panox=0&amp;panoy=25.83&amp;panow=100&amp;panoh=71.67&amp;width=1200&amp;height=683" alt="Microsoft 365 Backup stretches recovery window to ten years" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://images.ctfassets.net/p762jor363g1/5Pj1XJpttH7jTwoNtzp0JK/6fe349c743b3f334580c783ee71b7804/tools-orange-c-cream.png" alt="Spotify September Outage: What we learnt" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://image.theregister.com/232945.jpg?imageId=232945&x=0&y=25.83&cropw=100&croph=71.67&panox=0&panoy=25.83&panow=100&panoh=71.67&width=1200&height=683" alt="Microsoft 365 Backup stretches recovery window to ten years" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>On September 29, Spotify experienced an outage that disrupted users’ access to the platform. This outage was triggered by a series of changes to our deployment platforms that resulted in a set of conflicts that ended up impacting our main authentication system. This had a cascading effect across our fleet, leading to a long tail in resolution. We’re committed to learning from each outage on our platform to improve our service, and we’re sharing those learnings here to hold ourselves accountable.</p>
-<p>Our deployment system deploys two main types of workloads; regular Kubernetes Deployments, and Argo Rollouts. These workload types are similar, but the schema for defining them differs slightly. We deploy these workloads via ArgoCD to one test environment, and to several production environments.</p>
-<p>We rolled out two changes to the deployment system that were independently tested, but conflicted when combined. The first change affected how our test environments are configured (e.g. testing runs fewer instances, and omits some automated health checks). The second change affected how we compute the difference between the current state and a desired new state, so that we can perform a deployment.</p>
-<p>The conflict was that one rollout changed the type of the deployed workloads (from Kubernetes Deployment to Argo Rollout), and the second changed which configuration parameters are excluded from the automated diff. Because of this, we accidentally included the field that sets the number of replicas - minReplicas. The correct behavior is for the Kubernetes’ autoscaler to manage the number of replicas, and the deployment system should leave the field untouched. Instead, the deployment system sets the replicas field to the minimum number of replicas, on every sync.</p>
-<p>This only happened under certain conditions: the affected services needed to use Argo Rollouts but also have a testing environment. Among the services affected was one that’s critical to keeping people logged in, and without it Spotify apps couldn’t load content or play music</p>
-<p>The re-issuing of tokens after downtime causes significant increases in load, even with best practices like client backoffs. This overwhelmed the remaining instances, causing those to fail. Combined with an erroneous reconciliation loop that lowered the number of instances, the system kept failing instead of scaling up and recovering automatically. The first attempt to manually scale up did not sufficiently account for this increase; at the start of recovery, the login system handled 200 times more traffic than before the incident to serve the backlog of users with missing tokens.</p>
-<p>Most regions, what we call the datacentres we use that are distributed across the world, recovered by 16:30 UTC. In one European region, the flood of returning apps then overwhelmed the services behind authentication and, as a result of this,  full recovery took until 19:34 UTC.</p>
-<p>Some key contributing factors to this particular outage that we learned along the way are;</p>
-<p>Deployment configuration mismatch: A rule derived from testing was applied to production despite different workload types, allowing Argo CD to repeatedly overwrite autoscaler-managed replica counts.</p>
-<p>Insufficient capacity safeguards: Our login service's minimum replica count was too low to protect against downscaling.</p>
-<p>Automation kicked in at the wrong time: Our automation reapplied the faulty configuration, which slowed manual recovery. We've since simplified how responders can pause this process during an incident.</p>
-<p>Ambiguous symptoms: It was difficult to distinguish crashes causing capacity loss, versus capacity loss causing crashes. A concurrent large deployment added competing hypotheses.</p>
-<p>Recovery overloaded other services: Services had scaled down during the outage; returning traffic created a thundering herd requiring more aggressive scaling than initially anticipated.</p>
-<p>Observability and operational friction: Overloaded services underreport request traffic if it is dropped early as part of loadshedding.</p>
-<p>13:56 - Our central incident management coordination team is paged.</p>
-<p>13:57 - Our login system “panic mode alert” paged the owning team.</p>
-<p>14:04 - Responders identify the specific login service that is impacted.</p>
-<p>14:50 - Infrastructure teams prepare additional Kubernetes cluster capacity for recovery.</p>
-<p>14:50-16:30 - Troubleshooting on versions for the specific affected services, attempts to scale up continuously fail.</p>
-<p>16:30 - Login is starting to recover; returning traffic puts pressure on other backend services. Deployments remain frozen.</p>
-<p>16:30 - Regions starting to recover and most come back online, deployments reactivated.</p>
-<p>17:25 - Preventing “thundering herd”: login set to 3x the normal CPU/memory resources.</p>
-<p>17:44 - Fixing failing downstream services as the problem continues to trickle down, issues scaling up some services.</p>
-<p>18:32 - Some services still showing peaks but self-correcting over time.</p>
-<p>19:31 - Suspected bug responsible for the incorrect downscaling.</p>
-<p>19:34 - The incident is declared “all-clear”.</p>
-<p>We’re committed to learning from each incident and are working on the following as priorities:</p>
-<p>Prevent deployment automation from overwriting autoscaler-managed replica counts, and evaluate stronger safeguards against accidental downscaling.</p>
-<p>Simplify our existing emergency controls for manual overrides, pausing deployment automation, and scaling services.</p>
-<p>Improve guidance and tooling for gradually restoring traffic from the thundering herd and scaling services together with their dependencies.</p>
-<p>Improve workload behavior during overload; improve loadshedding, and ensure reliable usage metrics.</p>
+                <p>Recovery windows of up to ten years are now available in Microsoft 365 Backup for OneDrive and SharePoint, up from a previous maximum of two.</p>
+<p>The change took effect on October 31, though Exchange remains capped at two years.</p>
+<p>Administrators can select recovery windows of three months, six months, or any whole number of years from one to ten. Microsoft's list price is $0.15 per GiB per month of protected content. Extended windows can increase costs by keeping deleted data billable for longer.</p>
+<p>Switching to a longer recovery window will also not make backups for that period magically available. So no nostalgic trips back to 2016.</p>
+<p>Wider recovery windows may appeal to organizations that need access to older data, but backups are not a substitute for compliance retention and archiving. Recovery after a breach or ransomware attack is also critical, particularly getting back to a healthy state before any malware seeped into files.</p>
+<p>Microsoft says backups are physically redundant and geographically replicated while respecting the tenant's data residency requirements.</p>
+<p>Full OneDrive account and SharePoint site restores offer recovery points every ten minutes for the most recent two weeks, then weekly points through the configured window, up to ten years.</p>
+<p>Individual file and folder recovery is limited to recovery points from the most recent 14 days, regardless of the configured window.</p>
+<p>Restore remains free, which is handy since regular testing is a vital part of any disaster recovery plan.</p>
+<p>The arrival of a ten-year recovery window is good for enterprises that need it and have deep enough pockets. However, it is important to keep in mind that being able to configure a longer recovery window doesn't constitute a disaster recovery plan in itself and may be overkill in many instances.</p>
+<p>Microsoft notes: "The existing one-year default recovery window remains unchanged. Longer recovery windows must be configured on the applicable backup policies."</p>
+<p>The company also recommends that users "review your organization's SharePoint and OneDrive backup requirements to determine whether longer recovery windows are needed."</p>
+<p>A decade of recovery history could be valuable. It also means a decade of data to account for when setting budgets, access controls, and retention policies. ®</p>
+<p>A fun demo has the potential to flip computing inside-out</p>
+<p>Counterpoint forecasts another 6% shipment drop in 2027, with volumes still below 2025 levels by decade's end</p>
+<p>PARTNER CONTENT: PARTNER CONTENT: Hyperscalers and colos have distinct power strategies, but for both, securing flexible, fast power relies on self-generated solutions</p>
+<p>Ministers point to project-level environmental checks as petition passes 39,000 signatures</p>
+<p>If a service falls in the forest and nobody hears it...</p>
+<p>Black horse down (again), this time on Black Friday</p>
+<p>Ministers point to project-level environmental checks as petition passes 39,000 signatures</p>
+<p>Chip design software leans heavily into 3D packaging and multi-node assemblies</p>
+<p>Still slinging hardware – now with added AI and attendant risks or opportunities</p>
+<p>‘It’s like the Ottoman Empire banning the printing press for Arabic so they would keep in control of the dogma,’ he says</p>
+<p>Chip boss gets his old job back, but Washington isn't done investigating one of his former flame's businesses</p>
+<p>Pensioners assured their funds will arrive as normal</p>
+<p>India’s Digital Infrastructure for Governance Impact and Transformation tool can leak data</p>
+<p>Agentic offensive framework automates familiar attack techniques, with weak defenses potentially breached in minutes</p>
+<p>Independent review will examine leadership, accountability, and how staff concerns were handled before former commissioner John Edwards resigned</p>
+<p>The latest attack in spate of similar incidents targeting booking systems globally</p>
+<p>A fun demo has the potential to flip computing inside-out</p>
+<p>Upstart engine gets downloadable macOS and Linux builds, but no security guarantees</p>
+<p>A spatial classic Finder in the style of A/UX</p>
+<p>Canonical's stretch goal is to make the immutable OS standard in 30.04 – without retiring the traditional distro</p>
+<p>Cheap tiny e-readers and the perils of LLM-generated drive-by pull requests – plus much more</p>
+<p>Devuan-based distro swaps Wayland for XLibre and i3, with Xfce waiting if the tiling gets tiresome</p>
+<p>Contact usAdvertise with usWho we areNewsletter</p>
+<p>The Next PlatformDevClassBlocks and FilesSituation Publishing</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://engineering.atspotify.com/2026/11/september-29-outage-incident-report-what-we-learnt" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.theregister.com/saas/2026/11/25/microsoft-365-backup-stretches-recovery-window-to-ten-years/5312043" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

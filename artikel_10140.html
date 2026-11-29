@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Your Pose Model Gives You Coordinates, Not Meaning</title>
+    <title>Sizing GPU Memory for a RAG Service: KV Cache, Context and Concurrency</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_10140.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,56 +15,60 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Your Pose Model Gives You Coordinates, Not Meaning</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-11-28</p>
+        <h1>Sizing GPU Memory for a RAG Service: KV Cache, Context and Concurrency</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-11-29</p>
         
         <div class="article-body">
-            <img src="https://uploads.sitepoint.com/wp-content/uploads/medium_cover_article1_abd13d1712.png" alt="Your Pose Model Gives You Coordinates, Not Meaning" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://uploads.sitepoint.com/wp-content/uploads/medium_Screenshot_2026_11_18_183005_7d7eb59768.png" alt="Sizing GPU Memory for a RAG Service: KV Cache, Context and Concurrency" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://uploads.sitepoint.com/wp-content/uploads/medium_cover_article1_abd13d1712.png" alt="Your Pose Model Gives You Coordinates, Not Meaning" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://uploads.sitepoint.com/wp-content/uploads/medium_Screenshot_2026_11_18_183005_7d7eb59768.png" alt="Sizing GPU Memory for a RAG Service: KV Cache, Context and Concurrency" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
                 <p>Have 30-200 Employees? Make $50k-$500k selling your data for AI Training.</p>
 <p>Have 30-200 Employees? Make $50k-$500k selling your data for AI Training.</p>
 <p>Stay up to date with AI tools, model releases, and developer workflows that matter.</p>
-<p>Pose detection in the browser is a solved problem. You can load a model, point it at a webcam, and get a skeleton tracking a human body in real time, on a laptop, with no server involved.</p>
-<p>And then you have a skeleton that follows someone around the screen, which is a toy.</p>
-<p>The gap between that toy and a feature someone would pay for is smaller than most developers expect, and it isn't made of machine learning. It's made of trigonometry you already know. This article builds a working bicep-curl rep counter to show exactly where that line falls — and more importantly, which side of it your bugs live on.</p>
-<p>I'm using MediaPipe Pose Landmarker from Google AI Edge, which is Apache-2.0 licensed and runs entirely in the tab. Here's the whole setup:</p>
-<p>Point that at a <video> element carrying a camera stream and call detectForVideo. What comes back, per frame, is this:</p>
-<p>Thirty-three points. Each one is a normalised coordinate — x and y run 0 to 1 across the frame, z is a relative depth estimate — plus a visibility score saying how confident the model is that it can actually see that joint.</p>
-<p>That's the entire output. Coordinates and confidences.</p>
-<p>The model has no concept of exercise. It doesn't know what an arm is for. It has never heard of a bicep curl. It reports where it thinks your joints are, thirty-odd times a second, and stops.</p>
-<p>Everything that turns that into a product is yours, and it's ordinary code.</p>
-<p>A bicep curl is a change in the angle at the elbow. The elbow angle is defined by three of those 33 points: shoulder, elbow, wrist. In MediaPipe's pose topology those are indices 11, 13 and 15 on the left side, 12, 14 and 16 on the right.</p>
-<p>Getting the angle is two vectors and a dot product:</p>
-<p>This is the same maths you'd use to point a game character in a direction. Nothing about it is machine learning, and that matters for a reason I'll come back to.</p>
-<p>One thing to notice: I'm ignoring z entirely. The depth estimate is relative, not metric — it's good enough for working out which parts of a body are nearer the camera, and not good enough to measure anything. For a 2D elbow angle, using it adds noise and buys nothing.</p>
-<p>Here's where almost everyone's first attempt breaks.</p>
-<p>The naive version looks at the angle and counts whenever the arm is up:</p>
-<p>Run that at 30 frames a second and one slow curl gives you about twenty reps. You haven't counted repetitions. You've counted frames in which the arm happened to be bent.</p>
-<p>A rep isn't a state. It's a transition between states:</p>
-<p>Fifteen lines, and that's the feature. The counter increments exactly once per cycle, on the edge, because the guard on phase makes every other frame in that cycle a no-op.</p>
-<p>If you used a single threshold — say, 100 degrees — you'd get a counter that fires repeatedly whenever someone holds their arm near 100 degrees and the estimate jitters by a degree either side. Every tiny fluctuation across the line is a transition, and every transition is a rep.</p>
-<p>Two widely separated thresholds give you hysteresis. Once the arm is "up," it has to travel all the way past 150 degrees before the counter will consider another rep. Noise of a few degrees can't produce a count because no amount of jitter near 55 crosses 150.</p>
-<p>This is the same trick a thermostat uses to avoid switching the heating on and off every few seconds, and it's the single most useful pattern in this whole category of work. Any time you turn a continuous signal into discrete events, you want two thresholds, not one.</p>
-<p>visibility is the field people skip, and skipping it is how you get phantom reps.</p>
-<p>When a joint goes out of frame or gets occluded, the model still returns a coordinate for it. It is obliged to return 33 points. What it does is return a guess, with a low visibility score attached — and a guessed wrist position can swing wildly between frames, which looks exactly like a very fast curl.</p>
-<p>Returning null and having update bail out means an occluded frame holds the current state rather than corrupting it. The arm stays "up" until the model can actually see it come down.</p>
-<p>If you want to be stricter, smooth the angle over the last three or four frames with a rolling median before it reaches the state machine. A median rejects single-frame outliers in a way a mean doesn't.</p>
-<p>Once you've written one of these, you start recognising the shape everywhere:</p>
-<p>None of those require a different model. They're the same 33 coordinates with different geometry sitting on top, and the geometry is a few dozen lines each.</p>
-<p>Here's why I keep insisting on the distinction between coordinates and meaning.</p>
-<p>When my rep counter miscounts, I don't retrain anything. I don't collect a dataset, I don't label examples, I don't spin up a training job. I look at two things: my thresholds, and my state machine. One of them is wrong.</p>
-<p>That's a normal bug in normal code, and you already know how to find it. You can log the angle. You can set a breakpoint on the transition. You can write a unit test that feeds a synthetic sequence of angles through update and asserts the count — no camera, no model, no fixtures:</p>
-<p>The hard part of this problem — turning pixels into joint positions — was solved by a research team and shipped to you as a file you can download. The part that's left is the part you're already good at.</p>
-<p>You are not blocked on machine learning knowledge. You were blocked on nobody telling you this was available.</p>
-<p>I set delegate: 'GPU' above without comment, and it deserves one. MediaPipe Tasks lets you choose between a CPU path and a GPU path, and availability of the GPU path varies by browser, platform and graphics driver.</p>
-<p>The practical consequence is that you have to test the CPU path, because for some meaningful share of your users it isn't a fallback — it's the only path they will ever take. If you develop on a machine where the GPU delegate works and never exercise the CPU one, you have shipped something you've never run.</p>
-<p>That, and the question of how often you should run the model at all, is a bigger subject than this article. It's the next one.</p>
-<p>Jay Nirmal is a Senior Software Engineer at Meazure Learning with over eight years of experience in distributed systems, cloud infrastructure, WebRTC, and production reliability. He leads engineering initiatives supporting large-scale digital assessment platforms, focusing on high-availability systems, real-time media infrastructure, recording reliability, and assessment integrity. Jay holds a Master of Science in Information Systems from Northeastern University and a Bachelor of Engineering in Computer Engineering from the University of Mumbai.</p>
+<p>A retrieval-augmented generation (RAG) app is usually drawn as a language model plus a vector database. When it goes live, the part that fails first is rarely the retrieval. It is GPU memory on the generation model, because a model that loads fine for one request can run out of memory when several users send long questions at once.</p>
+<p>This article shows how to estimate that limit before you deploy, with a short script you can run, and then covers what else in the pipeline can slow responses down.</p>
+<p>Serving a model takes more than its weights. The GPU also holds:</p>
+<p>the key-value (KV) cache, which grows with the length of every active request</p>
+<p>memory used by the inference runtime itself</p>
+<p>SitePoint's guide to running a local LLM on 10GB of VRAM makes the same point for a single desktop GPU: the usable budget is the total VRAM minus overhead, and the KV cache grows with the context window, so the real model budget is smaller than the number on the box.</p>
+<p>For a RAG service, the KV cache matters even more. Retrieved passages are pasted into the prompt, so every request carries a long context, and every concurrent request holds its own cache.</p>
+<p>The cache size per token depends on the model's architecture: two tensors (keys and values) for every layer, for every KV head. This script turns those numbers into a rough limit on concurrent requests:</p>
+<p>def kv_bytes_per_token(layers, kv_heads, head_dim, dtype_bytes=2):</p>
+<p># Keys and values, for every layer, for one token.</p>
+<p>return 2 *layers *kv_heads *head_dim *dtype_bytes</p>
+<p>def max_concurrent(vram_gb, weights_gb, ctx_tokens, per_token, reserve_gb=2.0):</p>
+<p>budget = (vram_gb - weights_gb - reserve_gb) * GIB</p>
+<p>return int(budget // (ctx_tokens * per_token))</p>
+<p>per_token = kv_bytes_per_token(32, 8, 128)</p>
+<p>print(per_token // 1024, "KiB per token")</p>
+<p>n = max_concurrent(24, 16, ctx, per_token)</p>
+<p>print(ctx, "tokens ->", n, "concurrent requests")</p>
+<p>For a 24 GB GPU holding about 16 GB of fp16 weights with 2 GB kept in reserve, it prints:</p>
+<p>The numbers are estimates. Real runtimes add their own overhead, and the architecture values come from the model's configuration file, so read them from the model you actually use. The pattern is what matters: doubling the context length halves the number of requests that fit. A RAG prompt that stuffs in ten retrieved chunks costs real capacity.</p>
+<p>Serving runtimes do not simply crash when the cache is full. The vLLM documentation on optimization and tuning explains that when KV cache space is insufficient for all batched requests, the engine preempts some of them and recomputes them later, which can hurt end-to-end latency. Its suggested remedies include giving the cache more memory, reducing the number of concurrent sequences or batched tokens, or sharding the model across GPUs.</p>
+<p>So the symptom of undersizing is often not an error. It is slow, uneven responses under load. Test with realistic prompt lengths and several simultaneous users, not a single request.</p>
+<p>Embedding and ingestion have a different profile from generation. Embedding is often lighter than serving a large language model, and some teams run it on CPU. Document parsing, chunking and tokenization also run on CPU, so a fast GPU cannot make up for a slow CPU upstream. SitePoint's tutorial on a local RAG system for private documents walks through chunking, embeddings, vector storage and reranking, and is a good map of which stages run where.</p>
+<p>RAM: vector indexes, document loaders and caches all live in system memory, so large collections need more of it.</p>
+<p>Storage: model files, indexes, logs and backups add up. Fast storage shortens model loading and re-indexing.</p>
+<p>Network: if the vector database, application server and model server sit in different places, latency adds to every request.</p>
+<p>Two layouts are common. A single instance runs everything and is simplest for prototypes and internal tools. Separated services put ingestion and retrieval on smaller machines and keep the GPU for generation, which scales better as traffic grows.</p>
+<p>Memory estimates only hold if the GPU memory is really yours. On a shared or time-sliced GPU, other workloads can take memory and compute away from your service, which makes capacity hard to plan. Hosting providers describe this in different terms, such as passthrough, vGPU, MIG and time-slicing. For a view of how one GPU hosting provider explains those allocation methods, GPU Mart's GPU virtualization guide compares them. It is a hosting company's page, so confirm any provider's claims about isolation and performance with your own load test.</p>
+<p>Whatever provider you choose, ask these questions:</p>
+<p>Is the physical GPU assigned to you exclusively, or partitioned or time-sliced?</p>
+<p>Do you have root access to install your own drivers, CUDA libraries and containers?</p>
+<p>Which minimum commitments, regions and support terms apply?</p>
+<p>A small stack can run as a handful of containers: an API service for request handling and prompt assembly, an ingestion worker, a vector database and a model server. Keeping them separate lets you monitor each one's memory and CPU use and move the heavy one to bigger hardware without rewriting the rest.</p>
+<p>For a service that stays up all month, a fixed monthly term is easier to forecast than hourly capacity. Hourly capacity suits testing quantization settings or processing a one-off document batch.</p>
+<p>Is GPU memory always the bottleneck for RAG?</p>
+<p>Not always. Generation usually hits memory first, but slow parsing, a small CPU or a distant vector database can dominate response time.</p>
+<p>Does quantization solve the memory problem?</p>
+<p>It shrinks the weights, but the KV cache still grows with context length and concurrency. Test with your real prompt sizes.</p>
+<p>It depends on volume. Small workloads can run on CPU, while a large ingestion job may benefit from a GPU for a limited time.</p>
+<p>Size a RAG service for the worst realistic moment, not the single-request demo. Estimate the KV cache from the model's architecture, remember that long retrieved contexts reduce how many requests fit, watch for preemption under load, keep CPU, RAM, storage and network in the plan, and find out whether the GPU is exclusive or shared. The script above is small, but it turns a vague worry about memory into numbers you can check.</p>
 <p>Get the freshest news and resources for developers, designers and digital creators in your inbox each week</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://www.sitepoint.com/your-pose-model-gives-you-coordinates-not-meaning/?utm_source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.sitepoint.com/sizing-gpu-memory-for-a-rag-service-kv-cache-context-and-concurrency/?utm_source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

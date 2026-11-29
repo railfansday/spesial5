@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>vLLM V0 to V1: Correctness Before Corrections in RL</title>
+    <title>Screwed up at work? Here’s how to learn from your mistake without overcorrecting</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_10153.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,104 +15,85 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>vLLM V0 to V1: Correctness Before Corrections in RL</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-11-28</p>
+        <h1>Screwed up at work? Here’s how to learn from your mistake without overcorrecting</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-11-29</p>
         
         <div class="article-body">
-            <img src="https://cdn-thumbnails.huggingface.co/social-thumbnails/blog/ServiceNow-AI/correctness-before-corrections.png" alt="vLLM V0 to V1: Correctness Before Corrections in RL" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://cdn-thumbnails.huggingface.co/social-thumbnails/blog/ServiceNow-AI/correctness-before-corrections.png" alt="vLLM V0 to V1: Correctness Before Corrections in RL" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            
+            
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>PipelineRL uses vLLM as the inference engine for rollout generation. The
-inference engine samples tokens and returns token logprobs; the trainer uses
-those logprobs to compute policy ratios, KL, clip rate, entropy, and reward.
-Any discrepancy in how those logprobs are computed can change the training
-dynamics. This is the train-inference mismatch we needed to eliminate during
-the vLLM V0 to V1 migration.</p>
-<p>TL;DR. vLLM V1 matched our vLLM V0 reference after we fixed four things:
-processed rollout logprobs, V1-specific runtime defaults, the inflight
-weight-update path, and the fp32 lm_head used for the final projection. We
-fixed the backend behavior before changing the RL objective.</p>
-<p>The reference run used vLLM 0.8.5; the V1 runs used vLLM 0.18.1. Figure 1
-shows the final result. The red run is the initial V1 attempt, and the green
-run is the final V1 run after the fixes described below.</p>
-<p>vLLM V1 is a substantial rewrite of the V0 engine. Our migration target was
-therefore deliberately narrow:</p>
-<p>Those metrics came from a GSPO training run, the objective used for this
-experiment. The same class of mismatch can surface in PPO, GRPO, or any online
-RL system that treats rollout-side logprobs as part of the optimization target.</p>
-<p>The initial V1 run showed the problem clearly. The trainer-side logprobs and
-reward moved away from the V0 reference early in training.</p>
-<p>The same pattern appears in the trainer metrics. Clip rate is the easiest signal
-to read in the initial comparison.</p>
-<p>We separated the possible causes into three layers:</p>
-<p>We initially suspected the third category too early. The useful diagnosis came
-from treating the first two as backend behavior problems and ruling them out
-first.</p>
-<p>The first issue was semantic. vLLM V1 returns logprobs from the raw model
-outputs by default, before logits post-processing such as temperature scaling,
-penalties, and top-k/top-p filtering. PipelineRL expected logprobs from the
-processed distribution used by the sampler.</p>
-<p>This removed the obvious mean offset in rollout logprobs. The training curves
-still showed a gap relative to the known-good reference, so the next issue had
-to be in the inference path.</p>
-<p>The policy-ratio plot shows this directly. Once processed_logprobs is on for
-V1, the mean policy ratio stays centered extremely close to 1.0 across all
-three runs. That establishes the mean-bias fix. The remaining mismatch shows up
-in clip rate, KL, entropy, and downstream training behavior.</p>
-<p>The early V1 run mixed the engine version with V1 runtime defaults:</p>
-<p>For the parity run, we made these choices explicit:</p>
-<p>Prefix caching deserves a separate note. It is normally a
-correctness-preserving inference optimization for a fixed model state. In this
-online RL setup, it was a V1-only difference in cache lifetime and reuse
-relative to the V0 reference path. The actor was also handling repeated
-prefixes, concurrent requests, async scheduling, and inflight weight updates.</p>
-<p>A prefix-cache hit can reuse state computed before a weight update when the
-cache policy ignores the weight-update boundary. Disabling prefix caching
-removed one V1-only degree of freedom from the parity comparison.</p>
-<p>Weight synchronization also had to match the online-RL update model. One option
-was to make V1 stricter than V0 by draining requests and clearing caches at
-every update. That would answer a separate question. We first needed to verify
-that V1 could match the existing V0 behavior.</p>
-<p>Lag was a useful runtime diagnostic. The initial V1 path carries more
-persistent lag later in training than the corrected V1 run.</p>
-<p>The V1 backend fixes above removed the obvious migration issues, but final
-parity still required matching the numerical path used to compute logits. The
-trainer used an fp32 lm_head for the final projection. The rollout backend
-had to match that behavior.</p>
-<p>A closely related issue appears in the
-MiniMax-M1 technical report: their RL run
-showed a training/inference token-probability mismatch that they traced to the
-LM output head and fixed by computing the head in fp32.</p>
-<p>This matters because the RL update consumes token logprobs directly. Small
-changes in logits can become visible in policy ratios, KL, and clipping. The
-final projection precision is therefore part of the correctness surface for
-online RL. The
-ScaleRL paper later includes fp32
-logits/head computation as part of its RL recipe and ablates it as a useful
-design choice for large-scale RL.</p>
-<p>With the fp32 lm_head path included, reward gives a compact view of the final
-parity result. In Figure 6, the final V1 run tracks the V0 reference; the
-initial V1 attempt produces a clearly different reward curve.</p>
-<p>The negative results are important because they rule out common explanations.</p>
-<p>Objective-side corrections such as truncated importance sampling,
-importance-ratio reweighting, and related methods are useful tools. If rollouts
-are intentionally stale, generated asynchronously, or produced by a backend
-where equivalence to the trainer-side policy is unavailable, then some form of
-correction is often the right thing to add.</p>
-<p>The first problem here was inference correctness. After moving to V1, the
-rollout backend returned logprobs and runtime behavior that broke the trainer
-assumption. Adding an objective-side correction at that point would have mixed
-two questions:</p>
-<p>Those questions need to be separated. Otherwise an objective-side correction
-can compensate for broken inference-backend behavior, which makes the training
-curve harder to interpret.</p>
-<p>The current objective can still improve. After inference parity is restored,
-the next improvement is the usual async/off-policy cleanup:</p>
-<p>The main lesson from this migration is narrower: fix backend correctness first,
-then add corrections for the mismatch that remains.</p>
+                <p><p class="wp-block-paragraph">Part of what separates great leaders and employees from merely good ones is the ability to learn effectively from mistakes. Often, we talk about learning from mistakes as if most people don&#8217;t. But while we can always point to a few people who seem blissfully unchanged by their errors, a more dangerous trend is the continuous attempt to fight the last war—which ultimately leads to ineffective learning.</p>
+
+
+
+<p class="wp-block-paragraph">That is, we focus too hard on the most recent <a href="https://www.fastcompany.com/91471298/how-smart-organizations-incentivize-failure-business-failure-leadership-advice">failure</a>. Our biggest concern becomes avoiding the mistake or bad outcome that happened last. As a result, we forget the many other lessons we have learned. That tendency to make significant changes based on the most recent mistake can lead our behavior to veer wildly and lead to other mistakes down the line.</p>
+
+
+
+<p class="wp-block-paragraph">Here are three things you can do to avoid changing too much as the result of an error.</p>
+
+
+
+<h2 class="wp-block-heading" id="h-1-focus-on-the-smallest-fix-posible">1. Focus on the smallest fix posible</h2>
+
+
+
+<p class="wp-block-paragraph">When you make a mistake at work, and particularly when it&#8217;s a big one, it tends to dominate your thinking. The consequences may still be felt across the organization, and you&#8217;re embarrassed. You may even imagine that everyone you see is thinking about what you did wrong.</p>
+
+
+
+<p class="wp-block-paragraph">Because this recent error is at the forefront of your mind, you are likely to emphasize avoiding that same mistake in the next thing you work on. Unfortunately, when you do that, this error is going to be overrepresented in the planning you do for whatever project you’re working on next. You may become so focused on that problem that you miss other potential difficulties. You may even change routines that have served you well in the past just to avoid the same mistake again.</p>
+
+
+
+<p class="wp-block-paragraph">Instead, when you develop an idea about how to correct your mistake, think intentionally about the smallest thing you can change. If you purposefully underemphasize the change you want to make, that will provide a counterweight to the attention you’re paying to that recent mistake. It will help dampen the tendency to overreact.</p>
+
+
+
+<h2 class="wp-block-heading" id="h-2-think-about-what-works">2. Think about what works</h2>
+
+
+
+<p class="wp-block-paragraph">If you’re a reasonably conscientious person, you probably don’t make mistakes all the time and, in fact, are probably successful at most of what you do. However, it&#8217;s likely you find the errors you do make to be embarrassing and unacceptable.</p>
+
+
+
+<p class="wp-block-paragraph">You certainly don’t want to make the same mistake twice. But instituting a correction needs to be done in the context of the many things that you do well.</p>
+
+
+
+<p class="wp-block-paragraph">It is certainly important to do some kind of after-action report to determine what went wrong that led to your mistake. But after you figure out what went wrong, make sure that you also think about what goes right most of the time. Understand how your current way of working leads to good outcomes most of the time.</p>
+
+
+
+<p class="wp-block-paragraph">The aim is to ensure that when you make a correction, the changes you make preserve as much of what typically leads to good outcomes as possible and focus just on those things that are most likely to lead to the mistake you made.</p>
+
+
+
+<h2 class="wp-block-heading" id="h-3-track-your-learning">3. Track your learning</h2>
+
+
+
+<p class="wp-block-paragraph">We live in a limited window of the present. That is, it is hard to remember all of the things that you do that have become habits and how those influence the effectiveness of your work. You might be able to remember your work style from a few weeks ago, but the way you did your work last year or the year before that may feel like a mystery. It can be even harder to remember what aspects of work you struggled with.</p>
+
+
+
+<p class="wp-block-paragraph">It can be helpful to keep a diary of the way you work, your struggles, and the biggest mistake you can remember from a given time period. Every three months, put a half hour on your calendar to update your journal. Write about the three key projects you’re doing at that moment. Think about the changes you have made to your work routines over the past few months. Write about what aspects of work are going well and which feel like a struggle.</p>
+
+
+
+<p class="wp-block-paragraph">When you make a mistake at work, go back over that journal and read about the evolution of your work over time. Reading your journal has several benefits when you’re dealing with a new mistake you have just made. It reminds you of ways you have struggled in the past that are no longer a problem. It may remind you of changes you made in the past that you are no longer keeping up and should return to. It can also give you a sense of the many ways you have improved your workflow over the years.</p>
+
+
+
+<p class="wp-block-paragraph">All of these elements can be helpful when correcting a mistake. When you are no longer struggling with things that caused you fits in the past, it helps you to be aware that the habits you developed are largely successful. You may also realize that your current mistake reflects that past changes have fallen by the wayside and need to be reinstated. Recognizing the many ways you have adapted your work over the years can also help you to avoid undoing past changes in the zeal to avoid a current mistake. All of these can help you to right-size the correction you are making now.</p>
+
+
+
+<p class="wp-block-paragraph"></p></p>
                 <p style="margin-top: 25px;">
-                    <a href="https://huggingface.co/blog/ServiceNow-AI/correctness-before-corrections" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.fastcompany.com/91648424/screwed-up-at-work-heres-how-to-learn-from-your-mistake-without-overcorrecting" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

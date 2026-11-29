@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Smart People Can Still Be Bad At Maths — These 3 Skills May Explain Why (M)</title>
+    <title>Why Your PyTorch Tensor Changes When You Edit the NumPy Array</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9419.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,24 +15,48 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Smart People Can Still Be Bad At Maths — These 3 Skills May Explain Why (M)</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-11-28</p>
+        <h1>Why Your PyTorch Tensor Changes When You Edit the NumPy Array</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-11-29</p>
         
         <div class="article-body">
-            <img src="https://www.spring.org.uk/images/maths-1.jpg" alt="Smart People Can Still Be Bad At Maths — These 3 Skills May Explain Why (M)" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://hackernoon.imgix.net/images/4bfpoAFKgXWLIX7Z9FTXYpFW4XR2-u3037ua.png" alt="Why Your PyTorch Tensor Changes When You Edit the NumPy Array" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://www.spring.org.uk/images/maths-1.jpg" alt="Smart People Can Still Be Bad At Maths — These 3 Skills May Explain Why (M)" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://hackernoon.imgix.net/images/4bfpoAFKgXWLIX7Z9FTXYpFW4XR2-u3037ua.png" alt="Why Your PyTorch Tensor Changes When You Edit the NumPy Array" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Struggling with maths doesn’t necessarily mean you’re less intelligent.</p>
-<p>Struggling with maths doesn't necessarily mean you're less intelligent.</p>
-<p>• Read members-only articles
-• Adverts removed
-• Cancel at any time
-• 14 day money-back guarantee for new members</p>
-<p>Psychologist, Jeremy Dean, PhD is the founder and author of PsyBlog. He holds a doctorate in psychology from University College London and two other advanced degrees in psychology. He has been writing about scientific research on PsyBlog since 2004.			
-				View all posts by Dr Jeremy Dean</p>
+                <p>Student focused on web development and programming. I write about debugging, coding challenges, and improving skills.</p>
+<p>Student focused on web development and programming. I write about debugging, coding challenges, and improving skills.</p>
+<p>Student focused on web development and programming. I write about debugging, coding challenges, and improving skills.</p>
+<p>Here is a situation that is easy to run into: you load your data into a NumPy array, convert it to a PyTorch tensor for training, and change a few values in the tensor. Later you print the original array and the changes are already there. You never touched the array.</p>
+<p>Or it happens the other way around. You tweak the array, and a tensor you created earlier quietly changes. Nothing crashes and no warning appears, so the bug usually surfaces much later as strange training results.</p>
+<p>This article explains what is actually happening, which conversions share memory and which copy, and how to control it.</p>
+<p>It is natural to expect the original array to stay the same, because the tensor looks like a converted version of it:</p>
+<p>The array changed, even though the assignment targeted tensor. This is not a bug. It is the documented behavior of torch.from_numpy(): the returned tensor and the array share the same memory, and modifications to one are reflected in the other.</p>
+<p>torch.from_numpy() does not convert your data. It creates a second Python object, the tensor, that points at the same block of memory the array already uses.</p>
+<p>This is a deliberate design choice. Copying a large dataset costs memory and time, and sharing avoids both. The trade-off is that you now have two names for one piece of data, which is the same aliasing problem you meet with Python lists and dictionaries, just spread across two libraries.</p>
+<p>The same views-versus-copies behavior also exists inside NumPy itself. I covered that side in my article on why a NumPy array changes after preprocessing.</p>
+<p>Going from a tensor to an array behaves the same way. For a CPU tensor that doesn't require gradients, .numpy() returns an array that shares its storage with the tensor:</p>
+<p>By default, PyTorch only performs this conversion when sharing is possible: the tensor must be on the CPU, must not require gradients, and must use a dtype NumPy supports. The force=True option relaxes those conditions, and it can return a copy when the tensor can't share its storage, for example when it lives on a GPU.</p>
+<p>If you only remember one row, remember torch.tensor(). It is the one conversion that never shares data.</p>
+<p>Sharing is not guaranteed to survive the rest of your code. Tensor.to() returns the tensor itself when it already has the requested dtype and device, and returns a copy when it doesn't. That means a harmless-looking conversion can end the sharing without any error:</p>
+<p>Only the edit made through shared reached the array. The edit made through converted did not, because changing the dtype created a new tensor with its own memory.</p>
+<p>NumPy creates float64 arrays by default, while PyTorch's default floating-point dtype is float32. In practice, a pipeline that feeds float32 arrays into from_numpy() shares memory, and the same pipeline fed float64 data followed by a float32 conversion does not. Moving a tensor to a GPU copies it for the same reason: the data has to be copied into GPU memory.</p>
+<p>The sharing problem is most expensive when an in-place operation runs repeatedly. Consider a data-loading loop that subtracts a value from each sample every epoch:</p>
+<p>The adjustment was meant to be applied once per sample, but it is applied again on every epoch. Two things combine here. Basic indexing such as data[0] returns a view of the original tensor in PyTorch, and -= modifies that view in place. Because the tensor shares memory with the array, the NumPy data keeps drifting.</p>
+<p>torch.tensor() copies the data, so the tensor and the array are fully independent. torch.from_numpy(scores.copy()) achieves the same result.</p>
+<p>Use it when the array must stay pristine: raw data you reuse across experiments, cached features, or arrays that other code holds a reference to. The cost is one extra copy of the data in memory, which matters for very large arrays.</p>
+<p>data[0] - 5 creates a new tensor instead of modifying the existing one, so the source array never changes.</p>
+<p>Use it when the dataset is large and you want to avoid a full copy. The cost is that every operation allocates a new tensor, and the safety depends on every piece of code that touches the data avoiding in-place operations such as -=, +=, and methods that end in an underscore.</p>
+<p>Sometimes sharing is exactly what you want, for example in a zero-copy pipeline. In that case, treat the array and the tensor as one object. Pick one side as the owner, document it, and mutate through that side only.</p>
+<p>When you convert back for NumPy, pandas, or plotting code, use tensor.detach().cpu().numpy() and add .copy() if the array will be modified independently:</p>
+<p>Use it when memory is tight and the data flow is simple enough that ownership is clear.</p>
+<p>When you aren't sure, test it instead of guessing:</p>
+<p>A tensor created with from_numpy() is not converted data. It is a second handle on the same memory.</p>
+<p>Before converting, ask one question: do I need two independent copies of this data, or two ways of looking at one copy? If you need independence, use torch.tensor() or copy explicitly. If you want sharing, keep it deliberate and avoid in-place operations on shared data.</p>
+<p>The mystery at the start of this article goes away once you stop thinking of the conversion as producing a new array. The scores array changed because it was never separate from the tensor in the first place.</p>
+<p>Why Your NumPy Array Changed After Preprocessing (Views vs Copies in ML)</p>
+<p>Student focused on web development and programming. I write about debugging, coding challenges, and improving skills.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://www.spring.org.uk/2026/11/maths-iq.php" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://hackernoon.com/why-your-pytorch-tensor-changes-when-you-edit-the-numpy-array?source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
