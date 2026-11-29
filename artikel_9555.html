@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>BugStage - Git web server and discussions board for single-maintainers</title>
+    <title>Same rules, three engines: how we got three backtests to agree trade by trade</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9555.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,34 +15,45 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>BugStage - Git web server and discussions board for single-maintainers</h1>
+        <h1>Same rules, three engines: how we got three backtests to agree trade by trade</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-11-29</p>
         
         <div class="article-body">
+            <img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2F9uotjcu80hrurgaclt22.png" alt="Same rules, three engines: how we got three backtests to agree trade by trade" style="max-width:100%; height:auto; border-radius:8px;">
             
-            
-            
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2F9uotjcu80hrurgaclt22.png" alt="Same rules, three engines: how we got three backtests to agree trade by trade" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>In fact, it is a side-project of a side-project (PocketBase) of a side-project (Presentator).</p>
-<p>I hope that you'll find it useful BUT note that I've tailored it for my own personal needs and it has a very narrow scope:</p>
-<p>Collaboration is intended through a discussion-first approach and users can submit bug fixes or improvements to a project either by direct inline code or by uploading a git patch file (git diff > myfix.diff) as part of their discussion.</p>
-<p>Obviously not everyone will agree with this decision, but the main benefit for me of this approach is that it encourages small contributions that are easy to discuss and review without putting pressure on the maintainer to merge it, because after all they are treated as what they are - a suggestion for a change and nothing more.</p>
-<p>There is no CI/CD support out of the box yet but you can implement your own programmatic build/release flow by using the available PocketBase server-side hooks and Web APIs (at least that is what I'm doing for my own projects).</p>
-<p>There are also no exposed Git hooks at the moment but there are plans to eventually introduce them sometime in the future with the support for PocketBase user-defined app level hooks (there are no ETAs).</p>
-<p>For convenience and portability Git operations are currently performed with go-git,
-                        which unfortunately is not very efficient when working with large repositories that have years of accumulated history and hundreds of references.</p>
-<p>To give an example, even for a medium sized project like PocketBase (2500+ commits, 290+ tags and 3+ branches), git clone takes around 5 minutes to complete on a good network.
-                        You can of course speed up the cloning with --depth=1 (completes in ~3s) but nevertheless it will be slower compared to other Git forges that utilizes the Git CLI or the libgit2 C bindings.</p>
-<p>Memory consumption could be also an issue and it is recommended to use BugStage with enabled swap partition.</p>
-<p>Because of the broader maintainer permissions and the lack of support to invite external collaborators/moderators, BugStage at the moment is suitable mostly for single-maintainers.</p>
-<p>I want to add support for people working together on the same project as a team (e.g. group of close friends or coworkers), but PocketBase v1 finalization is with higher priority so this is left aside for now.</p>
-<p># download the release for your platform and extract the executable</p>
-<p># starts a dev 127.0.0.1:8022 SSH and 127.0.0.1:8090 HTTP server</p>
-<p># starts a production ready :8022 SSH and :443 HTTPS server with auto managed Let's Encrypt TLS certificate
-                            
-                            # (see also Going to production recommendations)</p>
+                <p>Run one trading rule in two backtesters and you will usually get two answers. Not wildly different, just different enough that you can't tell which one to trust.</p>
+<p>We had to sort this out for one simple rule, and in the end three engines agreed on it trade by trade: TradingView's Strategy Tester, a backtester of about 60 lines written for the check, and the no-code tool we build. This post is the list of things that had to match before they did. None of them is exotic. All of them move results.</p>
+<p>Disclosure: I'm a co-founder of Trend0x, the no-code tool in this comparison. Nothing here is financial advice; backtests describe the past, and trading can lose money.</p>
+<p>Daily candles, long only, one position at a time:</p>
+<p>Simple on purpose. Every line of it still hides a choice.</p>
+<p>A rule is checked on a closed bar. The question is where the order fills: at that bar's close, or at the next bar's open.</p>
+<p>On daily crypto candles the gap between the two is small most days and large on the days that matter. Pick one and use it everywhere. In Pine, process_orders_on_close=false (the default) fills at the next bar's open. In your own code, it means the signal on bar i uses open[i + 1].</p>
+<p>"2.5 × ATR below entry" has at least two readings: below the signal bar's close, or below the actual fill price. With next-open fills these differ by the overnight gap. We measure from the signal bar's close, and the ATR is the one known on that bar. Write it down, because the other reading is just as natural.</p>
+<p>TradingView's ta.atr is a Wilder (RMA) average of the true range, not a simple average. A simple-average ATR gives different stops on every trade, and a few of them will be hit or missed because of it.</p>
+<p>The same goes for the first bars of any average: how an EMA is seeded changes its early values. With a 200-period EMA, start counting trades after a long warm-up and the seeding stops mattering.</p>
+<p>If a candle opens below the stop, the fill is the open, not the stop. Engines that fill at the stop price on a gap make every stop-out look a little better than it was.</p>
+<p>Commission is easy if both engines take it per side. Slippage is not: TradingView takes it in ticks, our checker took it in percent (0.05 % per side). On a trade that ends near zero, that difference is enough to flip a small win into a small loss. It did, once (see the table).</p>
+<p>Also check the default. A new TradingView strategy has no commission unless you set it.</p>
+<p>Spot and perpetual futures of the same coin are different price series. Two exchanges are two more. Pick a venue and state it.</p>
+<p>Then check the first candle you actually got, not the period you asked for. In a separate test on gold (the XAUUSDT perpetual, 4h), a "one year" test covered about 265 days: the contract's history on that exchange starts in March 2026. The engine didn't fail; there was simply no earlier data. Both of our engines agreed on 4 trades, and they agreed because both started on the same first candle.</p>
+<p>Two small ones that change the totals but rarely the trade list:</p>
+<p>This is the core of the loop we used, translated to Python. Signals and indicators are computed beforehand; the loop only handles fills.</p>
+<p>The last line returns each trade's result after commission on both sides. Everything in sections 1–5 is in those twenty lines, which is the point: if you can't point to the line that decides it, your backtester decides it for you.</p>
+<p>TradingView vs. our checker, Binance spot, daily, full history to November 2026:</p>
+<p>Every trade list matched. The one difference is a BNB trade that ended within a few ticks of zero: TradingView's 2-tick slippage left it a small win, our 0.05 % made it a small loss (section 5).</p>
+<p>Our checker vs. Trend0x, BTCUSDT daily, last 730 days: 16 trades on both, 3 of them winners on both, and the net results within 1.6 % of each other. The remaining gap is slippage and the data source.</p>
+<p>A note on what this does not show. Agreement between engines says the rule was computed correctly. It says nothing about whether the rule is any good. That is a separate question, with separate tests.</p>
+<p>Before comparing results, check that it states, somewhere you can read:</p>
+<p>The no-code tool in this test prints most of these on the result card: fills at the next candle open, the ATR stop measured from the signal candle's close, the candle source, and that funding is not included. That's what made the comparison possible in the first place. If a tool doesn't tell you these things, you can't reconcile it with anything, including itself next month.</p>
+<p>If you want to try the same comparison, the rule is published as an open-source strategy on TradingView: Trend Filter + MACD Cross Template. Run it next to your own engine and see which of the seven items you trip over first.</p>
+<p>DEV Community — A space to discuss and keep up software development and manage your software career</p>
+<p>Built on Forem — the open source software that powers DEV and other inclusive communities.</p>
+<p>Made with love and Ruby on Rails. DEV Community © 2016 - 2026.</p>
+<p>We're a place where coders share, stay up-to-date and grow their careers.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://bugstage.dev" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://dev.to/alexandr_trend0x/same-rules-three-engines-how-we-got-three-backtests-to-agree-trade-by-trade-2p52" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

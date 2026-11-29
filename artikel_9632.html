@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Rotating bios in Matrix</title>
+    <title>Transformers Model Integration Contracts</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9632.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,55 +15,142 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Rotating bios in Matrix</h1>
+        <h1>Transformers Model Integration Contracts</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-11-29</p>
         
         <div class="article-body">
-            <img src="https://nexy.blog/assets/images/social/posts/0012-rotating-bio/index.png" alt="Rotating bios in Matrix" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://huggingface.co/blog/assets/transformers-mic/mic-logo.png" alt="Transformers Model Integration Contracts" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://nexy.blog/assets/images/social/posts/0012-rotating-bio/index.png" alt="Rotating bios in Matrix" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://huggingface.co/blog/assets/transformers-mic/mic-logo.png" alt="Transformers Model Integration Contracts" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Occasionally, I'll get a ping on Matrix from someone asking for the source on my bio (or some other comment on it). The issue is, each time I have to ask them, "which bio did you see?". This often confuses people - what do you mean "which one"? Well, about that... I have over 25, and growing. And in this post, I'm going to explain how! Because it was kinda fun.</p>
-<p>For anyone uninitiated, yes, Matrix (sort of) has profile bios. MSC4440: Profile Biography via Global Profiles is an unstable proposal that was opened back in March of this year, but has since received pretty widespread adoption across popular clients like Gomuks, Sable, and Commet. It uses the relatively new extensible profiles from MSC4133: Extending User Profile API with Key:Value Pairs, which became part of the formal Matrix specification back in August, 2025, allowing global profiles to be extended with arbitrary information. In this case, it adds a new "bio" field, which allows for user-configurable biographies using plain text or HTML (markdown is usually rendered into HTML), which supporting clients can then show. For example:</p>
-<p>It may look different in other clients, but you can approximate from there.</p>
-<p>Anyone who went and read the proposal might notice one glaring problem: profile biographies are static, meaning only one value can be present at a time. Changing it requires making a request to update the profile on the server... so how can I not know what bio someone is seeing? Surely I'd be able to just check my own bio?</p>
-<p>Here's the fun part: don't tell the police, but my car may be running some modifications that aren't street approved.</p>
-<p>To understand how I did this, you have to read the Matrix specification a little bit. In order to fetch a user's profile, your client has to send a request to GET /_matrix/client/v3/profiles/{userId}. This fetches the profile for the given user, which in this case will include the biography field. But, what does a server do if it doesn't know the profile for userId?</p>
-<p>In this case, it's usually because the user belongs to another homeserver. So, to fetch the profile the client wants, the server will ask the other server for the profile with GET /_matrix/federation/v1/query/profile. if the other server provides the requested information, then the server can pass that data back to the requesting client.</p>
-<p>So, the problem seems fairly easy right? Just intercept requests to that endpoint and return a random field.</p>
-<p>And that's what I did for a little bit, before I quickly realised the approach I took wasn't going to last. See, I had compiled a check into my server that made it build my profile data and then modify the biography field to contain a random string from a precompiled list. It looked something like this:</p>
-<p>This would work if it weren't for the fact that I am indecisive as hell, and also like to put lyrics in my bio. I heavily use music to express myself, and some readers may have seen me putting lyrics from songs I like in places other than my bios, such as my main website's footer. So, what to do when I find a new song I love? Well, adding a verse from that song would require not only editing the source of my patchset, but also then recompiling and restarting my server. That whole ordeal can take more than 10 minutes in some cases, so this quickly became infeasible.</p>
-<p>It soon dawned on me: profiles are now key-value stores. JSON. And the server was already pulling in the profile data to begin with. So, I defined a quick schema for storing the list of bios I want to randomly choose from, and made it read from that. Since this was all going on inside the user service, I decided to move the logic for randomising the biography into that build call - this has the added benefit that even client-to-server requests will get a randomised bio too, meaning I too can see a randomised bio from my profile too. For that extra vanity flair or whatever.</p>
-<p>So, the code was updated to look vaguely like this:</p>
-<p>This worked great! I could just edit a JSON field in my profile now (which Gomuks lets me do in-app), and add/remove entries as my heart saw fit.</p>
-<p>But then I encountered a new problem. You may have noticed that all of my biographies are returned as text/html. This allows me to style entries, like so (spoilers for the next iterations):</p>
-<p>But, this bio is represented in the biography repository JSON like so (linebreaks added for readability purposes):</p>
-<p>Now, that is a lot of text. You can imagine how big it can get when there's multiple entries with colours and other styling like that. Normally, this wouldn't be a problem. But for profiles, it is: profiles are limited to 64KiB, in total. This means my bio repository was fighting my other profile fields for space, which could have meant that it would be hard to update my displayname or avatar in the future. It also meant that whatever entry was selected was in the returned profile JSON twice, since every server downloading my profile got a full copy of the repository.</p>
-<p>You might think the solution to that problem is easy though. "Just remove the repository field from the returned profile after you're done with it!" I hear you cry, in your head while reading this. But, consider this: since both federation and client requests reach this codepath, removing the field from the result would mean I can't see the repository! I'd have to keep a copy somewhere else!</p>
-<p>Keep a copy somewhere else... now that sounds like a good idea...</p>
-<p>Guess what other key-value store exists in Matrix? Account data!</p>
-<p>Account data is typically used to store client configuration information - things like push rules, client settings, your ignored user list, your DM list, so on so forth. But, it also comes with a benefit: while it is shaped like profile data (in that it is just JSON), it is only visible to the authenticated user. That means it is only visible over the client-to-server API, which means not everyone asking for my profile gets my entire repository of bios too.</p>
-<p>But account data has a bigger benefit: account data has no (formal) size limit. Realistically, since it never goes to other people's servers, I could just remove the size limit if there was one. I'm already modding my server, the world is my oyster. But, this means I can quite easily store my biography repository on the server, and sync it across all of my clients, all without ever leaking it to anyone actually requesting my bio.</p>
-<p>So, with this in mind, I updated the profile builder function to look more like this:</p>
-<p>Now, whenever my profile is requested, the server will build my profile, then read my account data to fetch my bio repository, and selects a random entry from it.</p>
-<p>This worked great for ages. I was able to rotate less than 30 bios with ease, and it was quite a hit with anyone who looked at my profile. I got cool internet points!</p>
-<p>But, you'll notice that I said "worked". Past tense.</p>
-<p>When the biography proposal started gaining some support, ring4440 was created. This is a "webring", similar to ones you'll find in my website's footer, but instead with MSC4440 biographies (hence the name, ring4440). At the time of writing, there's 14 members (myself included), and that's what the <-, ring4440, and -> buttons were in my earlier image.</p>
-<p>To join ring4440, one must put a link to their left and right neighbours, and a link to the ring4440 room. For most people, this wouldn't be a problem, just prepend some HTML their bio. But me? I have to be different, I have to be difficult, and I have to add entropy to everything.</p>
-<p>So for a while my head spun a bit. How could I add this ring string without adding it to every single entry in my repository? Well, I went back to my roots: I hardcoded it! Sort of.</p>
-<p>I didn't know who my neighbours were going to be when I was updating my server, so I opted to have another account data entry so that I could just set my neighbours later, and possible change them in the future without having to recompile.</p>
-<p>This was convenient really, since I wanted to also know what entry was being returned each time I refreshed my profile, and how many entries I have in my repository. So, a template allows me to inject that too.</p>
-<p>To do this, I updated the simple entry selection to do this:</p>
-<p>In prod I added a bit more flair, with a link to my website and the continuwuity logo, and now my bio looks like this:</p>
-<p>And now, with every refresh of my profile, the text in the middle changes! Isn't that cool :D</p>
-<p>You'd be right, person that totally read the specification I linked and isn't just nodding along. The definition for the server-to-server endpoint for fetching profiles DOES say:</p>
-<p>Requesting servers MAY wish to cache the response to this query to avoid requesting the information too often.</p>
-<p>However, no server currently does this. You might assume that's an oversight, but to my knowledge it's deliberate. There's currently no existing mechanism to tell other servers "hey, this user just updated their profile!", which means servers might cache others' profiles for a bit too long, and potentially then return stale data to clients asking for profiles. We can't have delays in my instant messaging protocol!</p>
-<p>MSC4259: Profile Update EDUs for Federation aims to address this by adding an ephemeral data object servers can broadcast to tell others to invalidate their caches, but it doesn't look like it's getting much traction. Plus, with the likes of MSC4426: User Status Profile Fields and MSC4544: Rich Presences in Matrix being opened, it looks like the lack of caching is going to become a feature, rather than forgotten optimisation path. So while yes, servers may cache profiles, none of them currently do. This is also why every refresh of my profile returns a new bio: each client request translates to one federation request also.</p>
-<p>And that's how I invented rotating biographies in Matrix. This isn't something that will be making it into upstream continuwuity since it isn't something any proposal standardises, however you're free to take inspiration and modify your own server to do similar things. I won't permalink it here, so this link may rot in the future, but the relevant changes are in my fork of continuwuity: https://forgejo.ellis.link/nex/continuwuity/src/branch/nex/mods/src/service/users/profile.rs. Just ctrl+f for "random", you should get close enough.</p>
-<p>Disclaimer: if you do chose to modify your server, please make sure you extensively test your changes before deploying to prod. There's already too many vibecoded and poorly patched homeservers wreaking havoc on the open federation, and I'd rather not get another bug report.</p>
+                <p>On July 30, 2026, Transformers enabled PyTorch's scaled dot-product attention
+(SDPA) for T5. As a side effect, UMT5's decoder could attend to future tokens.
+During training, it could peek at the answer it was supposed to predict.
+Nothing crashed, and the bug stayed in main for almost two months.</p>
+<p>When we later replayed those commits, a small UMT5 model running on CPU flagged
+it on every one of them. This post is about that model and the tests built
+around it.</p>
+<p>Transformers supports over 750
+model types, and its test suite is big: 88,000+ CPU tests on main, plus
+200,000+ GPU tests in a daily run. Model tests are only part of it: we also
+test pipelines, training, distributed execution, quantization and attention
+kernels.</p>
+<p>The integration tests load real checkpoints and exercise the model's API on
+real hardware. Running all of that on every PR would mean keeping a lot of GPUs
+busy all day long, which isn't practical. By the time a scheduled run finds a
+regression, it may already be in main.</p>
+<p>Our approach is to shrink the model instead. We build a fixture: a small
+model made from the real checkpoint's configuration, with fewer and narrower
+layers but every kind of layer it has, and its tokenizer and processor files
+unchanged. It is published once, then reused. We run "fast integration tests"
+against it on a cheap CPU runner. In our
+CPU study,
+the experimental UMT5 fixture used 66 MB of weights; the source checkpoint
+is 1,227 MB.</p>
+<p>This also covers very large models: some don't fit on our standard GPU
+runners, but their fixtures run on CPU.</p>
+<p>Model integrators already build tiny test models (Transformers' tiny-random-*
+checkpoints). We wanted a common recipe, and
+checks that go beyond loading the model and running a forward pass. The UMT5
+bug would have passed a forward pass just fine.</p>
+<p>Fixtures won't replace full integration tests, but on PRs they give us a
+chance to catch bugs before they reach main.</p>
+<p>transformers-mic is a proposed
+standard for packaging these tests. A Model Integration Contract (MIC) has
+three parts:</p>
+<p>The contract holds if running the usage path on the fixture still produces the
+baselines.</p>
+<p>A contract covers an architecture and a usage path, not a single checkpoint:
+compatible checkpoints can share a fixture, while each keeps its own expected
+results. We publish them in huggingface-mic.</p>
+<p>For example, the SmolLM contract generates from prompts such as "The capital
+of France is" and compares its token IDs with a recorded answer. After loading
+the model and tokenizer, the generation code is, simplified to one prompt:</p>
+<p>It also compares training loss, checks that gradients are finite and verifies
+that an optimizer step changes the weights. See the full
+usage.md.</p>
+<p>A fleet dataset
+on the Hub pins each MIC to a frozen revision, along with the package versions
+used to record its baselines. Each CI run records the fleet revision it
+used, so we can reproduce it later.</p>
+<p>On a PR, we pick MICs based on the files the patch changes.</p>
+<p>We replayed frozen MICs over five months of Transformers commits. The small
+UMT5 fixture flagged the regression from its introduction on July 30, 2026
+until its fix on September 28.
+Label log-probabilities differed from the reviewed baseline by 1.22 and training
+loss by about 0.20.</p>
+<p>One detail mattered: the contract used SDPA, the default attention path.
+Running only the eager attention variant missed the bug. A fixture only
+helps if it goes through the same code as the real checkpoint.</p>
+<p>We then reverted the fix on a proof branch in Transformers' CI. The check
+failed with the same differences, and the selected T5 contract's runner step
+took 13.4 seconds on CPU, excluding setup.</p>
+<p>The replay results
+and the CI demo
+have the measurements and reproduction details.</p>
+<p>The first recipe was simple: make the dimensions smaller and keep fewer
+layers. That wasn't enough for mixed architectures. Keeping two layers is no
+use if both use sliding attention and the full-attention layers disappear.</p>
+<p>We also keep the original weights file format. Otherwise we would skip the
+conversion code that runs when a user loads the real checkpoint.
+The full recipe
+has more detail.</p>
+<p>The Llama 4 Scout shrink report
+shows what this looks like on a big model. 108.6 billion parameters become 44.7
+million. The vision stack goes from 34 layers to 2 and the language stack from
+48 to 4, keeping the checked layer kinds and MoE routing style.</p>
+<p>Our CLI, tmic, creates the contract and builds the fixture. For a new
+model, an LLM drafts the usage code and manifest, and CPU and GPU runs measure
+the candidate baselines. The LLM drafts; it doesn't approve. Changed
+expectations require human review.</p>
+<p>To try it on your machine, use your source checkpoint in place of org/model:</p>
+<p>It drafts the contract, builds the fixture and records its baselines on your
+machine, asking you to review each step, and stops before uploading anything.
+For a new model, the draft comes from an LLM through Inference Providers, billed
+to your own account (--bill-to ''). The
+CLI docs
+cover the individual steps.</p>
+<p>We used agents to build MICs across model families. When they hit an edge
+case, we fixed the recipe itself rather than the one fixture, with help from
+model experts. The published models and remaining gaps are in the
+coverage space.</p>
+<p>With random weights, our Whisper fixture barely responded to changes in
+the audio. It ran, but that made it a poor test of the audio path.</p>
+<p>So we trained it on a few tones paired with words such as "red" and "green".
+We weren't teaching it speech recognition, just making audio changes visible
+in its outputs. In our weight-initialization study,
+the random Whisper fixtures caught 18 of 24 injected faults. The overfit
+fixtures caught all 24.</p>
+<p>That gives us two ways to build the weights:</p>
+<p>The Whisper result doesn't settle which is better. Those were synthetic
+faults, and we haven't found a real regression caught only by the overfit
+version. Both versions missed an assisted-decoding bug that the real Whisper
+checkpoint exposed.</p>
+<p>So we keep random weights when they pass the checks, and overfit when we need
+better sensitivity or readable answers. Training takes seconds, but it is one
+more step that can fail to converge, and one more thing to maintain. The comparison
+has the results for both.</p>
+<p>As of November 1, 2026, the MIC job in Transformers CI
+reports failures without blocking PRs. Whether it should block depends on
+things we haven't measured yet:</p>
+<p>We also don't know how many bugs, like the Whisper assisted-decoding one, only
+show up with real weights, or whether overfitting catches real bugs that random weights miss.</p>
+<p>Coverage is still partial, across model families and the APIs people use.
+When a regression slips through, we can add the missing usage path and replay
+it on the broken and fixed versions. We'll keep existing tests until their
+coverage is accounted for.</p>
+<p>Finally, we'd like to link original Hub model pages to their MICs, so a
+developer or an agent using a checkpoint could start from an example tested on
+that checkpoint, its environment and its expected outputs.</p>
+<p>Want to help? Pick an uncovered model from the
+coverage space, try
+the tmic workflow,
+and contribute a usage path or review a generated contract.</p>
+<p>MIC contract coverage of Transformers model types</p>
+<p>t5/umt5 in a blog post in 2026, never thought I’d see the day 😍</p>
+<p>MIC contract coverage of Transformers model types</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://nexy.blog/2026/11/13/which-bio/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://huggingface.co/blog/transformers-mic" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
