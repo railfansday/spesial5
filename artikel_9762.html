@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Rotating bios in Matrix</title>
+    <title>Everyone Here Is a Person</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9762.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,55 +15,302 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Rotating bios in Matrix</h1>
+        <h1>Everyone Here Is a Person</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-11-29</p>
         
         <div class="article-body">
-            <img src="https://nexy.blog/assets/images/social/posts/0012-rotating-bio/index.png" alt="Rotating bios in Matrix" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://nexy.blog/assets/images/social/posts/0012-rotating-bio/index.png" alt="Rotating bios in Matrix" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            
+            
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Occasionally, I'll get a ping on Matrix from someone asking for the source on my bio (or some other comment on it). The issue is, each time I have to ask them, "which bio did you see?". This often confuses people - what do you mean "which one"? Well, about that... I have over 25, and growing. And in this post, I'm going to explain how! Because it was kinda fun.</p>
-<p>For anyone uninitiated, yes, Matrix (sort of) has profile bios. MSC4440: Profile Biography via Global Profiles is an unstable proposal that was opened back in March of this year, but has since received pretty widespread adoption across popular clients like Gomuks, Sable, and Commet. It uses the relatively new extensible profiles from MSC4133: Extending User Profile API with Key:Value Pairs, which became part of the formal Matrix specification back in August, 2025, allowing global profiles to be extended with arbitrary information. In this case, it adds a new "bio" field, which allows for user-configurable biographies using plain text or HTML (markdown is usually rendered into HTML), which supporting clients can then show. For example:</p>
-<p>It may look different in other clients, but you can approximate from there.</p>
-<p>Anyone who went and read the proposal might notice one glaring problem: profile biographies are static, meaning only one value can be present at a time. Changing it requires making a request to update the profile on the server... so how can I not know what bio someone is seeing? Surely I'd be able to just check my own bio?</p>
-<p>Here's the fun part: don't tell the police, but my car may be running some modifications that aren't street approved.</p>
-<p>To understand how I did this, you have to read the Matrix specification a little bit. In order to fetch a user's profile, your client has to send a request to GET /_matrix/client/v3/profiles/{userId}. This fetches the profile for the given user, which in this case will include the biography field. But, what does a server do if it doesn't know the profile for userId?</p>
-<p>In this case, it's usually because the user belongs to another homeserver. So, to fetch the profile the client wants, the server will ask the other server for the profile with GET /_matrix/federation/v1/query/profile. if the other server provides the requested information, then the server can pass that data back to the requesting client.</p>
-<p>So, the problem seems fairly easy right? Just intercept requests to that endpoint and return a random field.</p>
-<p>And that's what I did for a little bit, before I quickly realised the approach I took wasn't going to last. See, I had compiled a check into my server that made it build my profile data and then modify the biography field to contain a random string from a precompiled list. It looked something like this:</p>
-<p>This would work if it weren't for the fact that I am indecisive as hell, and also like to put lyrics in my bio. I heavily use music to express myself, and some readers may have seen me putting lyrics from songs I like in places other than my bios, such as my main website's footer. So, what to do when I find a new song I love? Well, adding a verse from that song would require not only editing the source of my patchset, but also then recompiling and restarting my server. That whole ordeal can take more than 10 minutes in some cases, so this quickly became infeasible.</p>
-<p>It soon dawned on me: profiles are now key-value stores. JSON. And the server was already pulling in the profile data to begin with. So, I defined a quick schema for storing the list of bios I want to randomly choose from, and made it read from that. Since this was all going on inside the user service, I decided to move the logic for randomising the biography into that build call - this has the added benefit that even client-to-server requests will get a randomised bio too, meaning I too can see a randomised bio from my profile too. For that extra vanity flair or whatever.</p>
-<p>So, the code was updated to look vaguely like this:</p>
-<p>This worked great! I could just edit a JSON field in my profile now (which Gomuks lets me do in-app), and add/remove entries as my heart saw fit.</p>
-<p>But then I encountered a new problem. You may have noticed that all of my biographies are returned as text/html. This allows me to style entries, like so (spoilers for the next iterations):</p>
-<p>But, this bio is represented in the biography repository JSON like so (linebreaks added for readability purposes):</p>
-<p>Now, that is a lot of text. You can imagine how big it can get when there's multiple entries with colours and other styling like that. Normally, this wouldn't be a problem. But for profiles, it is: profiles are limited to 64KiB, in total. This means my bio repository was fighting my other profile fields for space, which could have meant that it would be hard to update my displayname or avatar in the future. It also meant that whatever entry was selected was in the returned profile JSON twice, since every server downloading my profile got a full copy of the repository.</p>
-<p>You might think the solution to that problem is easy though. "Just remove the repository field from the returned profile after you're done with it!" I hear you cry, in your head while reading this. But, consider this: since both federation and client requests reach this codepath, removing the field from the result would mean I can't see the repository! I'd have to keep a copy somewhere else!</p>
-<p>Keep a copy somewhere else... now that sounds like a good idea...</p>
-<p>Guess what other key-value store exists in Matrix? Account data!</p>
-<p>Account data is typically used to store client configuration information - things like push rules, client settings, your ignored user list, your DM list, so on so forth. But, it also comes with a benefit: while it is shaped like profile data (in that it is just JSON), it is only visible to the authenticated user. That means it is only visible over the client-to-server API, which means not everyone asking for my profile gets my entire repository of bios too.</p>
-<p>But account data has a bigger benefit: account data has no (formal) size limit. Realistically, since it never goes to other people's servers, I could just remove the size limit if there was one. I'm already modding my server, the world is my oyster. But, this means I can quite easily store my biography repository on the server, and sync it across all of my clients, all without ever leaking it to anyone actually requesting my bio.</p>
-<p>So, with this in mind, I updated the profile builder function to look more like this:</p>
-<p>Now, whenever my profile is requested, the server will build my profile, then read my account data to fetch my bio repository, and selects a random entry from it.</p>
-<p>This worked great for ages. I was able to rotate less than 30 bios with ease, and it was quite a hit with anyone who looked at my profile. I got cool internet points!</p>
-<p>But, you'll notice that I said "worked". Past tense.</p>
-<p>When the biography proposal started gaining some support, ring4440 was created. This is a "webring", similar to ones you'll find in my website's footer, but instead with MSC4440 biographies (hence the name, ring4440). At the time of writing, there's 14 members (myself included), and that's what the <-, ring4440, and -> buttons were in my earlier image.</p>
-<p>To join ring4440, one must put a link to their left and right neighbours, and a link to the ring4440 room. For most people, this wouldn't be a problem, just prepend some HTML their bio. But me? I have to be different, I have to be difficult, and I have to add entropy to everything.</p>
-<p>So for a while my head spun a bit. How could I add this ring string without adding it to every single entry in my repository? Well, I went back to my roots: I hardcoded it! Sort of.</p>
-<p>I didn't know who my neighbours were going to be when I was updating my server, so I opted to have another account data entry so that I could just set my neighbours later, and possible change them in the future without having to recompile.</p>
-<p>This was convenient really, since I wanted to also know what entry was being returned each time I refreshed my profile, and how many entries I have in my repository. So, a template allows me to inject that too.</p>
-<p>To do this, I updated the simple entry selection to do this:</p>
-<p>In prod I added a bit more flair, with a link to my website and the continuwuity logo, and now my bio looks like this:</p>
-<p>And now, with every refresh of my profile, the text in the middle changes! Isn't that cool :D</p>
-<p>You'd be right, person that totally read the specification I linked and isn't just nodding along. The definition for the server-to-server endpoint for fetching profiles DOES say:</p>
-<p>Requesting servers MAY wish to cache the response to this query to avoid requesting the information too often.</p>
-<p>However, no server currently does this. You might assume that's an oversight, but to my knowledge it's deliberate. There's currently no existing mechanism to tell other servers "hey, this user just updated their profile!", which means servers might cache others' profiles for a bit too long, and potentially then return stale data to clients asking for profiles. We can't have delays in my instant messaging protocol!</p>
-<p>MSC4259: Profile Update EDUs for Federation aims to address this by adding an ephemeral data object servers can broadcast to tell others to invalidate their caches, but it doesn't look like it's getting much traction. Plus, with the likes of MSC4426: User Status Profile Fields and MSC4544: Rich Presences in Matrix being opened, it looks like the lack of caching is going to become a feature, rather than forgotten optimisation path. So while yes, servers may cache profiles, none of them currently do. This is also why every refresh of my profile returns a new bio: each client request translates to one federation request also.</p>
-<p>And that's how I invented rotating biographies in Matrix. This isn't something that will be making it into upstream continuwuity since it isn't something any proposal standardises, however you're free to take inspiration and modify your own server to do similar things. I won't permalink it here, so this link may rot in the future, but the relevant changes are in my fork of continuwuity: https://forgejo.ellis.link/nex/continuwuity/src/branch/nex/mods/src/service/users/profile.rs. Just ctrl+f for "random", you should get close enough.</p>
-<p>Disclaimer: if you do chose to modify your server, please make sure you extensively test your changes before deploying to prod. There's already too many vibecoded and poorly patched homeservers wreaking havoc on the open federation, and I'd rather not get another bug report.</p>
+                <p>Most of what I write here is about things that don't work. Phones that
+break when you look at them wrong, support channels that exist mainly to
+tell you your problem is outside the scope of their support. I'm good at
+that kind of post, and I'm not going to stop writing them, because things
+keep breaking and somebody has to say so loudly.</p>
+<p>This one is about the people on either side of the broken thing: the person
+who built it, and the person who's furious that it doesn't work. I've been
+both, often in the same week, and I think the software industry has quietly
+made both of those roles miserable in ways we don't talk about nearly
+enough.</p>
+<p>Imposter syndrome, burnout, and that point, and if you've built anything
+people use you know exactly the point I mean, where you start to hate your
+users. I don't think these are separate problems. I think they're one
+problem that gets worse in stages, and it eats developers alive, and users,
+without meaning to, keep feeding it.</p>
+<p>So this is two letters. One to developers, one to users. And if you're like
+me and you're both, you get to read the whole damn thing twice.</p>
+<p>You build a thing. You know it's not finished, because you, more than
+anyone on the planet, know every corner you cut to get it out the door. You
+know about the race condition you haven't tracked down. You know that if
+somebody turns on two particular options at once it does something stupid,
+and you've been meaning to fix that for three months. You ship it anyway,
+because it does what it's meant to do and people need it, and the whole
+time a little voice is telling you that a real developer, a proper one,
+wouldn't have shipped this.</p>
+<p>Then people start using it, which is what you wanted. Except now there's a
+queue, and the queue never gets shorter, because every fix you push turns
+up two new edge cases and every new user brings a device or a workflow you
+never imagined. You start working evenings, then weekends. You start
+checking the issue tracker in bed. You stop doing the parts you enjoyed,
+because there's no time for the fun parts when the queue is that long.</p>
+<p>And then one day you open a new issue, and it's someone telling you, in
+capital letters, that your software is garbage and they can't believe
+anyone would release something this broken and they've been waiting a week
+for a fix, and you feel something in your chest go cold and hard. And you
+think: I fucking hate these people.</p>
+<p>That last stage is the one nobody admits to, and it's also the one that
+tells you the most. Hating your users is a fuel gauge. It means you've been
+running on empty for long enough that the engine has started eating itself.</p>
+<p>This is where the whole cycle begins, and if you can break it here, the
+rest gets a lot easier.</p>
+<p>Nothing is perfect. I say that as somebody who has spent years writing
+long, sectioned dissections of exactly how imperfect things are. I have
+taken apart every major operating system, every major screen reader, and
+more hardware than I can comfortably admit to having bought, and I have
+never once found a perfect one. The biggest companies on earth, with
+thousands of engineers and budgets that could buy small countries, ship
+software with bugs that sit unfixed for years. Google ships broken TalkBack
+behaviour. Microsoft ships Teams, and I'm not even going to elaborate on
+that one.</p>
+<p>If they can't ship perfect with all of that, you are not going to ship
+perfect on your own, in your evenings, with a day job and a body that needs
+sleep. That's just what software is.</p>
+<p>Imposter syndrome gets worse as you get better, which took me far too long
+to understand. When you're starting out, you don't know what you don't
+know, so your work looks pretty good to you. A beginner looks at their code
+and sees something that works. Someone who's been doing this for years
+looks at the same code and sees the memory leak, the accessibility gaps,
+the architectural decision that's going to bite them in six months. Being
+able to see what's wrong with your work is what experience looks like. The
+voice that says "a real developer wouldn't ship this" is, ironically, the
+voice of a real developer. It's just reached the wrong conclusion.</p>
+<p>The right one is to ship it with the known bugs, and write them down in the
+release notes honestly. A version 0.3 that exists and helps somebody today
+is worth infinitely more than a version 1.0 that only exists in your head,
+because the one in your head has never helped anyone and never will. Real
+people with real devices find the things you'd never have found on your
+own, and the only way you get access to them is by letting go of the thing
+before you think it's ready.</p>
+<p>I write my own software: a screen reader, a launcher, a keyboard, a MUD
+client. Every one of them has shipped with things I knew were wrong. And
+every one of them is better now than it would have been if I'd sat on it
+until it was perfect, because if I'd done that, it would still be sitting
+there.</p>
+<p>In a company, burnout comes from deadlines and managers who've never
+shipped anything promising things to people who've never used anything. In
+open source and indie development, it's sneakier: the queue is infinite,
+you're the only person who can empty it, and nobody's paying you to. The
+issue tracker is open at three in the morning. The notification comes in
+while you're having dinner. And because you built the thing in the first
+place because you wanted it to exist and help people, every unanswered
+issue feels like a small personal failure.</p>
+<p>You're allowed to close issues you're never going to fix. You're allowed to
+say "this is out of scope" and mean it, without feeling like Google
+Disability Support while you say it, because you're a person with finite
+hours and they're a trillion-dollar company. You're allowed to not reply
+for a week. You're allowed to put a line in your README saying this is
+maintained in spare time and responses may be slow. You're allowed to take
+a month off and come back to a pile of issues, and the world won't have
+ended, and half of them will have turned out to be duplicates anyway.</p>
+<p>You're allowed to work on the fun parts. Honestly, you need to, because the
+fun parts are the fuel, and if you only ever do the queue, you'll run dry.</p>
+<p>And if you open an issue and feel that cold hard thing in your chest, take
+it seriously, as a warning light on the dashboard. That's the moment to
+step back. Nobody has ever pushed through that feeling and come out the
+other side loving their project more.</p>
+<p>I'm not telling you to stop complaining. God knows I've built a significant
+chunk of my writing life on complaining about technology, and complaining
+loudly and specifically about broken things matters, especially in
+accessibility, where if we don't shout, nobody hears us at all.</p>
+<p>But there's a difference between being angry at a thing and being angry at
+a person, and a lot of us have lost track of it.</p>
+<p>The hardware you love, the software you use because you have to, the app
+you absolutely despise: every one of them was made by people, even when
+there's a faceless corporation sitting on top of them. People with partners
+and kids and parents getting older. People who, the day you filed that
+ticket, might also have been dealing with a sick child or a layoff rumour,
+or just the ordinary grinding weight of being a human being. People with
+lives outside of whatever it is you asked them for today.</p>
+<p>I try to keep my contempt pointed at systems rather than individuals, and I
+think that's the most useful principle I can offer here. When Google's
+support process fails to escalate a bug that makes TalkBack unusable, I'm
+furious, and I'll say so. But the person reading my ticket didn't design
+the escalation process. They're working inside a system built to stop them
+helping me, and they're probably as frustrated by it as I am. When a giant
+company ships something broken, the engineer who wrote that code was very
+likely overruled or handed a deadline that made doing it properly
+impossible. Be angry at the company and the decisions it made. The people
+at the bottom of that chain are usually the ones who wanted to fix it most.</p>
+<p>And when it's one person or a handful of people building something in their
+spare time, that anger lands on them directly, with nothing in between to
+absorb it.</p>
+<p>That doesn't change because you paid for it, either. A lot of indie
+software isn't free, and it shouldn't be, because the people making it have
+rent to pay like everyone else. But a paid indie app is still, very often,
+built by one person. Your fiver or your subscription didn't buy you a
+support department or a developer on call at midnight. It bought you the
+software, and it helped one person keep making it. Paying for something
+gives you every right to expect it to work and to say so when it doesn't.
+It doesn't give you the right to be an arse about it. A receipt isn't a
+licence to treat someone like shit.</p>
+<p>A while back I wrote a series about Linux, about wanting to love it and it
+not loving me back. I meant every word of it, and the accessibility
+problems I wrote about were and are real. But I closed that series, because
+I could see what it was doing. It was feeding a wave of negativity aimed at
+maintainers who were already burned out and holding together critical
+accessibility infrastructure with far too few hands and far too little
+money. My criticism of the system was turning into other people's abuse of
+individuals, and that wasn't fair to the people on the receiving end.</p>
+<p>You don't fully control where criticism lands. You can aim it at the system
+all you like, but if the system is three volunteers and a mailing list,
+then the system is those three people, and they're the ones who'll read it
+at eleven at night.</p>
+<p>None of this means swallowing your frustration. It means aiming it well. A
+few things I've learned from filing a lot of bug reports and from reading
+them:</p>
+<p>Say what's actually wrong. "It's broken" helps nobody. "When I do this, on
+this device, with this setting on, this happens instead of that" is gold. A
+good bug report is the single most useful thing you can give a developer,
+and the kindest, because it saves them hours of guessing.</p>
+<p>Say what works, too. Developers almost never hear about the things that
+work, because nobody files an issue saying "this is fine, actually." If
+something in an app genuinely helps you, tell them. You have no idea how
+much a single message like that can refill someone who's been running on
+empty.</p>
+<p>Don't demand timelines. If it's a volunteer project, you're not owed a fix
+date. If you paid for an indie app, there's probably one person juggling
+your bug with every other bug and the rest of their life. And if it's a big
+company, the person replying to you almost certainly doesn't set the
+timeline.</p>
+<p>Don't assume malice. Most bugs exist because someone didn't have a device
+to test on or ran out of time. Very few exist because somebody decided they
+didn't care about you.</p>
+<p>Go after the company, not the employee. Don't go after an individual
+developer by name on social media because their commit broke something.
+They're not the reason it shipped.</p>
+<p>Remember you're one message in a queue. Your problem is urgent to you, and
+it should be. But the person reading it has a hundred other urgent problems
+from a hundred other people, and they're all as real as yours.</p>
+<p>The way you write a report matters almost as much as what's in it. There
+are certain phrases that turn up in issue trackers again and again, and
+every time I see one I can feel the temperature of the whole conversation
+drop.</p>
+<p>"This is an essential feature." "I demand this be fixed." "The community
+requires this."</p>
+<p>I understand why people write like this. You're frustrated and you've
+probably been ignored before, so you reach for whatever sounds weightiest.
+But think about how it reads from the other side.</p>
+<p>"Essential feature." Essential to whom? It might genuinely be essential to
+you, and if it is, that's worth saying. But "essential" on its own doesn't
+explain anything. It takes your need and quietly turns it into the
+developer's obligation without telling them why. And it puts them in a
+corner: either they agree it's essential and they've apparently failed by
+not building it yet, or they disagree and now they're the bad guy.</p>
+<p>"I demand." You can't demand anything from someone who's giving you their
+work for free. And when you've paid, especially for something one person
+built, a demand still turns a conversation into an ultimatum. Nobody, in
+the history of software, has read "I demand" and felt more motivated to
+help the person who wrote it.</p>
+<p>"The community requires." Which community? Who appointed you to speak for
+it? Nine times out of ten it's one person, or a handful of people in a
+thread somewhere, wearing a crowd as armour so the request feels heavier
+than it is. And it ignores the fact that the developer is part of the
+community too, usually the most invested member of it.</p>
+<p>None of these phrases make a fix more likely. If anything they make it less
+likely, because the developer is on the defensive before they've even got
+to the actual problem.</p>
+<p>What works is saying what's true in plain words. "This would really help
+me, because..." "I use this every day, and this is what's getting in the
+way." "I know this might not fit where you're taking the project, but
+here's why it matters to me." That gives the developer something they can
+actually work with.</p>
+<p>Accessibility is a place where some things genuinely are essential. If a
+button has no label, a blind user can't press it, and that shouldn't be
+phrased like a preference. But even then, the most powerful way to say it
+is the concrete way. "Without this, I can't use the app with a screen
+reader at all" lands in a way "this is an essential feature and I demand
+it" never will. Describe the barrier, and let the barrier make the argument
+for you.</p>
+<p>There's one moment in open source that I think hits harder than almost
+anything a user can say in an issue, and nobody really warns you about it.</p>
+<p>On paper, this is the system working exactly as intended. You put your code
+out under a licence that says anyone can take it and build on it, and then
+somebody does. Brilliant. Except it very rarely feels brilliant when it
+happens to you. It feels like a verdict, like somebody looked at what you'd
+built, decided you weren't good enough or weren't listening, and went off
+to do it properly themselves. If you're already carrying imposter syndrome,
+and most of us are, a fork reads like it finally getting its proof. See?
+They needed to leave. You failed them.</p>
+<p>And I have to own this: I've been the one who forked. At the time, I don't
+think I gave much thought to how it might land for the developers whose
+work I was building on. I was focused on what I wanted to make, and I
+didn't stop to think what it might feel like to watch someone take your
+thing and walk off in a different direction with it. I should have been
+more mindful of that.</p>
+<p>Because from where I was sitting, those developers hadn't failed me at all.
+I just had a different direction in mind. What I wanted the thing to become
+wasn't what they wanted it to become, both were perfectly valid, and the
+only sensible way to have both was for there to be two of them. Two people
+wanting different things is about the most normal situation in the world.</p>
+<p>So if you're a maintainer and someone forks your project, try looking at it
+the way that's helped me most. Somebody liked what you made, and trusted it
+enough to build on top of it. They looked at the foundations you'd laid and
+thought: yes, this is solid enough to put my own work on. That's one of the
+biggest compliments you can be paid in this field. Nobody forks a project
+they think is rubbish. They start from scratch, or they use something else.
+A fork means your work was worth starting from.</p>
+<p>Not every fork is done gracefully, and some people won't say any of that
+out loud. But the default assumption, the one I think we should reach for
+first, is that a fork is a branch on a tree you planted.</p>
+<p>And if you're the one doing the forking, a few things I wish I'd done:</p>
+<p>Tell them. The licence already gave you permission, but finding out from a
+stranger on Mastodon that someone's forked your project is a horrible way
+to learn it.</p>
+<p>Say why, kindly. "I wanted to take it in this direction, and that's not
+where you're going with it" is a complete, respectful explanation. It
+doesn't need a list of everything you think they got wrong attached.</p>
+<p>Credit them visibly. In the README, near the top, where people will
+actually see it. Their work is the reason yours exists.</p>
+<p>Send things back where you can. If you fix a bug that affects the original
+too, offer it upstream. A fork that feeds back into its parent makes
+everyone better off, and it's the clearest possible signal that you're
+building alongside them.</p>
+<p>Don't frame your fork as a rescue. There's a particular tone some forks
+take, the "finally, a version that actually works" tone, and it's brutal to
+read if you're the person whose version supposedly didn't. Your fork can be
+good without the original being bad.</p>
+<p>Forks are one of the best things about open source. They're how dead
+projects get second lives, and how niche needs get met when the main
+project can't or won't meet them. They should feel like that. They mostly
+don't, because we've let them carry a weight of judgement they were never
+meant to have, from both sides.</p>
+<p>The developer who hates their users and the user who hates the developer
+are caught in the same machine. The developer ships something imperfect,
+which is normal. The user hits the imperfection, which is frustrating and
+real. The user lashes out, because they only ever talk to the developer
+when something's broken. The developer absorbs it, and keeps absorbing it,
+until they're empty and start lashing back or simply walk away. Then the
+project dies, the user loses the thing they needed, and everyone's worse
+off.</p>
+<p>Nobody in that chain is a villain. Everybody in it is a person having a bad
+time.</p>
+<p>You can break it from either end. Developers can ship without shame and
+treat that cold hard feeling as a warning. Users can aim their anger at
+systems, and occasionally, just occasionally, say thank you.</p>
+<p>Not your code, not my code, not the screen reader I'm using to write this.
+Every piece of technology you have ever touched was released by somebody
+who knew it wasn't ready, and released it anyway, because done and helpful
+beats perfect and imaginary every single time.</p>
+<p>So, developers: ship the thing. Write down what's broken. Close your laptop
+at a reasonable hour. And when somebody forks it, take it as the compliment
+it is.</p>
+<p>And users: when it breaks, and it will, say so, loudly if you need to. But
+somewhere on the other end of that bug report is a person who made
+something because they wanted it to exist, who has a life you'll never see,
+and who is, in all probability, trying their best.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://nexy.blog/2026/11/13/which-bio/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://fireborn.mataroa.blog/blog/everyone-here-is-a-person/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
