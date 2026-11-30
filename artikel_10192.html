@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Announcing Long-Context Training on TPUs with MaxText Context Parallelism</title>
+    <title>What an AI Marketing Agent Actually Does, and How to Build a Guarded One</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_10192.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,42 +15,148 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Announcing Long-Context Training on TPUs with MaxText Context Parallelism</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-11-29</p>
+        <h1>What an AI Marketing Agent Actually Does, and How to Build a Guarded One</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-11-30</p>
         
         <div class="article-body">
-            <img src="https://storage.googleapis.com/gweb-developer-goog-blog-assets/images/Gemini_Generated_Image_1v7191v719.2e16d0ba.fill-1200x600_dXFZafA.jpg" alt="Announcing Long-Context Training on TPUs with MaxText Context Parallelism" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://uploads.sitepoint.com/wp-content/uploads/medium_Screenshot_2026_11_25_012241_b50aa5bb3f.png" alt="What an AI Marketing Agent Actually Does, and How to Build a Guarded One" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://storage.googleapis.com/gweb-developer-goog-blog-assets/images/Gemini_Generated_Image_1v7191v719.2e16d0ba.fill-1200x600_dXFZafA.jpg" alt="Announcing Long-Context Training on TPUs with MaxText Context Parallelism" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://uploads.sitepoint.com/wp-content/uploads/medium_Screenshot_2026_11_25_012241_b50aa5bb3f.png" alt="What an AI Marketing Agent Actually Does, and How to Build a Guarded One" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Long-context training — including pretraining and post-training, has become a foundation of frontier AI models. Longer native sequence lengths give large language models (LLMs) the working memory to read a whole code repository or ingest hours of video, and reason through multi-step agentic tasks. In three years, context windows have grown from 128K–200K tokens to 1M–2M, and models trained toward 10M tokens are arriving. Training at those lengths, not just serving them, is where the system limits show up.</p>
-<p>In particular, efficient training at multi-million-token sequence lengths runs into the following bottlenecks:</p>
-<p>Today, we are excited to announce long-context training support in MaxText, Google Cloud's open-source JAX training framework. MaxText enables this by supporting four context-parallel strategies on Cloud TPU: All-gather, A2A (DeepSpeed Ulysses), P2P (Ring Attention), and the A2A + P2P hybrid (Unified Sequence Parallelism, or USP), combined with load balancing and sequence packing. All four use the Tokamax Splash Attention kernel. Combined with the 3D inter-chip interconnect (ICI) ( supported on TPUs such as TPU 5p or TPU 7 (Ironwood) ), this lets one sequence span an entire slice while communication overlaps compute and memory per chip stays flat. In our benchmarks, Llama 3.1 8B (25 head dim, 16 query heads) demonstrates exceptional long-context efficiency, achieving 70% Model FLOPs Utilization (MFU) on TPU 5p for sequence lengths up to 4 million tokens. Across both TPU 5p and TPU 7, context can be seamlessly extended to 14 million tokens—with TPU 7 consistently maintaining 50% MFU across all sequence scales below 6 million tokens.</p>
-<p>This functionality is available today in MaxText v0.2.4(doc).</p>
-<p>Context parallelism splits a long sequence across chips, so no chip holds the activations of the whole sequence. Context parallelism can be combined with data and tensor parallelism, and the smallest context-parallel size that fits your sequence in HBM is usually the right one. This also holds for sparser attention variants which cut attention compute but not the activations of every other layer.</p>
-<p>Attention is the one global operation where every token needs the keys and values of every preceding token, so each context parallel strategy has to bring those keys and values back together. Each makes a different tradeoff between memory (how much KV a chip holds), communication (how much moves per layer, and whether it overlaps compute), and model shape (how many attention heads to split).</p>
-<p>All-gather: Each chip keeps its chunk of the sequence and, at every layer, gathers the keys and values from every other chip. It is the simplest option. However, because causal masking causes later tokens to attend to larger prefixes, All-gather requires balancing compute load across devices.</p>
-<p>Sorry, your browser doesn't support playback for this video</p>
-<p>All-to-All (Ulysses): Gathering keys and values makes every chip hold the whole sequence, so attention memory never shrinks no matter how many chips you add. All-to-All changes what each chip owns instead. Attention is independent across heads but not across tokens, so the head axis is free to shard and the token axis is not. An All-to-All before attention rotates the sharding from one onto the other: each chip gives up the heads it is not responsible for and receives the tokens it was missing for the heads it keeps, ending up with the full sequence for a few heads instead of a few tokens for all heads. This is also why Ulysses does not need token load balancing. Attention then runs as ordinary single-chip attention with standard kernels, and a second All-to-All rotates the output back. KV per chip shrinks by the context-parallel factor, but you cannot split across more chips than the model has heads — and tensor parallelism shards that same dimension, so TP × CP is capped by the head count (under GQA, by the KV heads: eight for Llama 3 8B). The all-to-all itself, though, does not overlap with compute — attention cannot start on a partial sequence, so every chip waits for data from every other chip before any of them begins.</p>
-<p>Sorry, your browser doesn't support playback for this video</p>
-<p>P2P (ring attention): Ulysses' ceiling is the head count; ring attention removes it by never leaving the token axis. Keys and values never materialize in full. KV chunks travel around a ring of chips one hop at a time, neighbor to neighbor. Each chip attends its queries to the chunk it holds while the next one is in flight, and merges the partial results as it goes. A chip holds its own chunk and one visiting chunk, never the full sequence, and the communication overlaps compute. However, dividing attention computation into smaller chunks can reduce local kernel efficiency, and unlike All-to-All Ulysses, ring attention requires explicit load balancing.</p>
-<p>Sorry, your browser doesn't support playback for this video</p>
-<p>A2A + P2P (USP): A2A + P2P (USP): Neither strategy scales on its own — All-to-All stops at the head count, and a long ring accumulates hops while thinning the overlap that makes it work. Unified sequence parallelism composes them on two axes of the chip mesh, so the context-parallel degree becomes the product of the two: All-to-All along one axis, sized at or below the KV-head count, and a ring along the other to extend past it. Because each All-to-All group has already pooled its tokens, a ring step now carries a chunk larger by the All-to-All factor, and the ring is correspondingly shorter — more compute per hop to hide the transfer behind, and fewer hops to accumulate latency and causal imbalance. On Cloud TPU the two map onto two axes of the slice's chip mesh.</p>
-<p>Sorry, your browser doesn't support playback for this video</p>
-<p>These strategies cover the attention variants in today's major models, from multi-head and grouped-query attention to DeepSeek-style multi-head latent attention.</p>
-<p>Splitting the sequence only pays off if the attention compute on each chip stays efficient. All four strategies run on Splash Attention, the block-sparse flash attention kernel from Tokamax, Google's open-source library of TPU kernels. It skips fully masked blocks and handles packed sequences without padding. P2P calls it once per ring step, on the local queries and the KV chunk that has just arrived, while the transfer for the next step runs underneath, in the forward and backward pass alike. Each chip does the same fused, block-level work it would do without context parallelism, with the communication hidden behind it.</p>
-<p>P2P (Ring Attention) is the primary workhorse for very long-context training, whereas All-Gather is the standard baseline for most other cases where the KV can fit. These are the primary CP strategies to use in practice. We compare how far each can push context length on a fixed 64-chip TPU 5p slice with Llama 3.1 8B (256 head dim, 16 query heads) , and measure their MFUs. In ideal settings where both strategies can have large enough chunks (S/CP) and local batch size - the two major variables driving MFU on TPU 5p, we observe that P2P can outperform All-Gather almost every context length from 64K to 14M tokens, where communication becomes mostly hidden with the Ring circular transport schedule.</p>
-<p>TPU v7x (Ironwood) takes the same recipe further. With twice the HBM per chip, P2P training of 14M tokens on 64 TPU 7 chips reached 48.7% Model FLOPs Utilization (MFU) compared to 37.1% on TPU 5p. We observed that ring attention performs better than other context parallelism strategies -- e.g. Ulysses and USP –- on TPU 7 chips.</p>
-<p>The choice of context parallelism strategy depends mostly on whether the gathered KV fits in HBM, and on how many KV heads the model has:</p>
-<p>For all CP strategies, when you run low on memory: Offload before you recompute. MaxText can move saved activations, optimizer states, and parameters to host memory tensor by tensor. At long context lengths, these transfers are hidden behind compute, making offloading effectively free. Offload attention outputs first, followed by optimizer states, layer inputs, parameters, and finally remat as a last resort. MFU stays flat through the offload steps while all-gather falls off and eventually stops fitting. For more details, see the remat tuning guide.</p>
-<p>Looking ahead, we see two natural extensions. The first is broader model coverage. Models that mix sliding-window and global layers, such as Gemma, would run the window layers with a short exchange between neighboring chips while the global layers use the ring. We also plan to support linear attention mechanisms such as Gated Delta Net (GDN) and Kimi Delta Attention (KDA). The second is performance, with further tuning of the Tokamax kernels and the P2P backward pass to narrow the remaining gap to all-gather at short context, and recipes by model and context length for TPU 5p and 7 chips.</p>
-<p>Context parallelism is available today in MaxText v0.2.4 on PyPI, the corresponding Docker images and on GitHub main. Sample recipes are available here for TPU 7 and TPU 5p. Pick a strategy with context_parallel_strategy (ring, ulysses, or usp), set the context-parallel size, and keep the rest of your run the same. The sharding guide has the flags and constraints for each strategy, and the release notes link to the pull requests behind this work. We can't wait to see what you train.</p>
-<p>From Files to Cited Answers in One API Call: Managed Ingestion and SearchDocuments in Agent Retrieval</p>
-<p>Agent Anomaly Detection: Safeguarding agents across other clouds</p>
-<p>Did the user ask for this? Securing AI agents against intent hijacking with Semantic governance policies</p>
-<p>Check what your AI agents do before they do it, with Semantic governance policies</p>
+                <p>Stay up to date with AI tools, model releases, and developer workflows that matter.</p>
+<p>An AI marketing agent is a system that pairs a language model with access to real tools, such as a CRM, an ad platform API or a CMS, and lets it work toward a goal instead of following a fixed script. That is the core idea. Much of what gets labeled agentic marketing is either a wrapper around that loop or a scheduled job with a new name.</p>
+<p>This article breaks down the mechanics in code terms, walks through a minimal guarded agent loop with tests, and gives a framework for deciding what to build, what to buy and what to keep away from any autonomous system. Product capabilities change quickly, so check each vendor's current documentation.</p>
+<p>● An agent is a goal, a tool set and a loop. The model chooses the next action at runtime instead of following branches you wrote in advance.</p>
+<p>● Guardrails belong in code. Spend caps, allow-lists and approval thresholds should never depend on the prompt.</p>
+<p>● The prototype is the easy part. Validation, retries, logging and evaluation are where the weeks go.</p>
+<p>● Match autonomy to reversibility. Let agents do reversible, measurable work and keep irreversible actions supervised.</p>
+<p>● Treat vendor claims as claims. Ask for logs and test on your own data.</p>
+<p>Many marketing features have been renamed in the last couple of years. Email sequencing, lead scoring and campaign tools are now often described as agents. The honest question is whether a given product is a real architecture shift or marketing automation with a chat box added. Both exist: some systems run a perceive-reason-act loop with dynamic tool selection, while others are if/else branches with a model writing the subject line.</p>
+<p>Strip away the marketing language and an agent has three parts:</p>
+<p>● A goal, expressed in natural language or as a measurable target.</p>
+<p>● A tool set: functions the model is allowed to call, each described by a schema.</p>
+<p>● A loop that runs until the goal is met, a limit is hit or a human steps in.</p>
+<p>The reasoning step is a model call. You pass it the current state, the goal and the available tools, and it responds with text or a structured request to call a tool. Your code runs the call, feeds the result back and asks again. OpenAI's function calling guide describes this as a conversation between your application and the model, which is the primitive underneath most agent frameworks.</p>
+<p>Compare that with a cron job. A cron job runs a rule such as pausing ads below a click-through threshold every morning. It cannot decide that cost per acquisition matters more than click-through this week. An agent can, because the branching is chosen at runtime by a model rather than at write time by you. A useful test: if you can draw the full decision tree before the system runs, it is automation. If the path depends on what the model decides after seeing the data, it is an agent.</p>
+<p>● Perceive. Read current state from an ad platform's reporting endpoint, a CRM webhook or a database. Ordinary code, no model involved.</p>
+<p>● Reason. One model call containing the goal, the state, a summary of past actions and the schemas of every tool the agent may use.</p>
+<p>● Act. The model returns a structured tool call. Your code validates the arguments against the schema and your guardrails, then executes.</p>
+<p>● Observe. Capture the result, including failures. A rate-limit error or validation error is information for the next step.</p>
+<p>● Update memory. Record the action and outcome so the agent does not repeat itself.</p>
+<p>● Repeat or stop. Loop until the goal is met, an iteration cap is reached or a guardrail escalates to a human.</p>
+<p>Steps two and three rely on function calling, where tools are declared with typed parameters and the model returns matching arguments. The Hugging Face function calling guide shows the same pattern. For connecting tools across systems, the Model Context Protocol is an open protocol for integrating LLM applications with external data sources and tools. Instead of writing an adapter for every CRM and ad account, you point an MCP client at a server that exposes those tools with discoverable schemas.</p>
+<p>Lead scoring and routing. The agent reads CRM state, enriches it with lookups, scores the lead and writes back an owner and next action. It is agentic when it chooses which enrichment tools to call based on what is missing, and not agentic when the score is a fixed model output piped into a rule.</p>
+<p>Ad creative generation and testing. The agent produces variations from brand inputs, launches a structured test, reads performance data and shifts budget toward what works. This is among the clearest closed feedback loops because the outcome signal is numeric and fast.</p>
+<p>IBM's overview of AI agents in marketing frames a similar progression, from scripted chatbots at one end to agents that decide, design workflows and use function calling at the other. Most products sit somewhere in between.</p>
+<p>Vendors sometimes blur this line. Four criteria help even from the outside:</p>
+<p>Practical tests: give it a goal it has no preset workflow for and see whether it composes a path or returns an apology. Change the data mid-run and check whether the next step differs. Ask for the tool call log, because a real agent produces one. Ask what happens when a tool call fails; a script throws, while an agent should retry or re-plan.</p>
+<p>Three questions decide this, and none are about how clever the model is: can errors be detected quickly, can the action be reversed, and what does one bad decision cost?</p>
+<p>● Reasonable to hand over: drafting copy variations, summarizing campaign performance, flagging data mismatches, writing internal briefs, pausing clearly underperforming ads.</p>
+<p>● Keep supervised: budget reallocation across accounts, legal, medical or financial claims, pricing and discount changes, messages to named customers and final brand-voice sign-off.</p>
+<p>A human approval step costs minutes. An unsupervised mistake in those areas can cost far more.</p>
+<p>For many teams the practical answer is to build the orchestration that touches proprietary data and internal systems, and to evaluate off-the-shelf tools for narrow, high-volume tasks that other teams have already solved. What people underestimate when building is not the prototype, which can take an afternoon, but everything after: schema validation, retries, idempotency, rate-limit handling, prompt versioning, cost controls, an audit log and an evaluation harness.</p>
+<p>Ad creative is a common candidate for the existing-tool route because volume is high and the loop is similar across businesses. Vendors in this space describe their products differently, so compare scope, integrations and pricing. As one example, Larven describes an AI marketing agent that runs Meta ads, pulls products and copy from a store such as Shopify, and connects to your own ad account. Treat any such description as the vendor's own, and verify it with a trial on your data before committing.</p>
+<p>The goal: keep spend inside a daily cap while letting a model propose budget changes. The model is injected as a function, so you can wire in any provider's function-calling API or a stub for tests. The important part is that every limit is enforced in code. The model proposes, and your code decides.</p>
+<p>"""A minimal guarded agent loop. The model is injected as a function, so you can
+swap in any provider's function-calling API, or a stub for tests."""
+from dataclasses import dataclass, field
+
+@dataclass
+class Guardrails:
+    allowed_campaigns: set
+    daily_cap: float            # max total daily budget across campaigns
+    max_change_pct: float = 0.2 # larger single changes need a human
+    max_actions: int = 5        # per run
+
+@dataclass
+class State:
+    budgets: dict               # campaign_id -> daily budget
+    log: list = field(default_factory=list)
+    pending: list = field(default_factory=list)
+
+def check(call, state, g):
+    """Return 'run', 'approve' or ('deny', reason). Enforced in code, never by the prompt."""
+    if call["name"] != "adjust_budget":
+        return ("deny", "unknown tool")
+    cid, new = call["args"]["campaign_id"], call["args"]["new_daily_budget"]
+    if cid not in g.allowed_campaigns or cid not in state.budgets:
+        return ("deny", "campaign not allowed")
+    if new < 0:
+        return ("deny", "negative budget")
+    others = sum(v for k, v in state.budgets.items() if k != cid)
+    if others + new > g.daily_cap:
+        return ("deny", "daily cap exceeded")
+    old = state.budgets[cid]
+    if old and abs(new - old) / old > g.max_change_pct:
+        return "approve"
+    return "run"
+
+def run(model, state, g):
+    """model(state) -> a tool call dict, or None when it has nothing to do."""
+    for in range(g.maxactions):
+        call = model(state)
+        if call is None:
+            break
+        verdict = check(call, state, g)
+        state.log.append({"call": call, "verdict": verdict})
+        if verdict == "run":
+            state.budgets[call["args"]["campaign_id"]] = call["args"]["new_daily_budget"]
+        elif verdict == "approve":
+            state.pending.append(call)
+    return state</p>
+<p>The tests use a stub in place of a model. They confirm that small changes run, large changes wait for approval, the daily cap and allow-list are enforced, an unknown tool is denied, and a model that never stops is halted by the action limit with everything logged:</p>
+<p>from agent_loop import Guardrails, State, check, run
+
+G = Guardrails(allowed_campaigns={"a", "b"}, daily_cap=200)
+def call(cid, new): return {"name": "adjust_budget", "args": {"campaign_id": cid, "new_daily_budget": new}}
+
+def test_small_change_runs():
+    assert check(call("a", 105), State({"a": 100, "b": 50}), G) == "run"
+
+def test_large_change_needs_approval():
+    assert check(call("a", 150), State({"a": 100, "b": 50}), G) == "approve"
+
+def test_cap_and_allow_list_are_enforced():
+    s = State({"a": 100, "b": 90, "c": 10})
+    assert check(call("a", 115), s, G) == ("deny", "daily cap exceeded")
+    assert check(call("c", 11), s, G) == ("deny", "campaign not allowed")
+    assert check({"name": "delete_account", "args": {}}, s, G) == ("deny", "unknown tool")
+
+def test_loop_stops_at_action_limit_and_logs_everything():
+    s = State({"a": 100, "b": 50})
+    g = Guardrails({"a", "b"}, 500, max_actions=3)
+    run(lambda st: call("a", st.budgets["a"] + 1), s, g)   # a model that never stops
+    assert len(s.log) == 3 and s.budgets["a"] == 103
+
+def test_denied_and_pending_actions_do_not_change_budgets():
+    s = State({"a": 100, "b": 50})
+    g = Guardrails({"a", "b"}, 500)
+    seq = iter([call("a", 150), call("a", 600), None])   # needs approval, then breaks the cap
+    run(lambda st: next(seq), s, g)
+    assert s.budgets["a"] == 100 and len(s.pending) == 1</p>
+<p>Run them with pytest. In a real deployment, the model function would call your provider with the state, the goal and the tool schemas, then return the parsed tool call.</p>
+<p>● It handles one tool. A real agent needs several, such as reporting, pausing ads and requesting approval.</p>
+<p>● It keeps state in memory. Production systems need a durable store and idempotent actions so a retry cannot apply a change twice.</p>
+<p>● The thresholds are placeholders. Set your own caps and percentages from your spend and risk tolerance.</p>
+<p>● It validates the call but not the data. If upstream numbers are wrong, the agent will act on them.</p>
+<p>Runaway spend. Budget APIs act instantly and changes compound. Without a hard ceiling in your own code, a reasoning error becomes a billing event.</p>
+<p>Dirty upstream data. Stale CRM records, a broken product feed or a misattributed conversion. The agent can act confidently on wrong inputs and leave a tidy audit trail of well-reasoned bad decisions.</p>
+<p>Missing audit trails. If you cannot reconstruct why an agent acted, you cannot fix or defend it. Deloitte's State of AI in the Enterprise reports that close to three-quarters of companies plan to deploy agentic AI within two years, and that only 21% of those companies report having a mature model for agent governance.</p>
+<p>● Least-privilege credentials. A separate API key per agent, scoped to exactly what it needs, never a shared admin token.</p>
+<p>● Hard caps in code. Daily spend ceilings and a maximum percentage change per adjustment, enforced outside the model.</p>
+<p>● Human-in-the-loop thresholds. Define which actions always need approval.</p>
+<p>● Log every tool call. Inputs, outputs, errors, model and prompt version, with timestamps you can query.</p>
+<p>● Start read-only. Run in suggest mode and compare recommendations with what your team would have done.</p>
+<p>A system that pairs a language model with real tools and lets it pursue a goal. It reads state, decides on an action, executes it, observes the result and decides again.</p>
+<p>Automation starts from a trigger and follows branches defined in advance. An agent starts from a goal and selects tools at runtime.</p>
+<p>Not on current evidence. They handle high-volume, measurable, reversible work well. Strategy, positioning and final brand approval still sit with people.</p>
+<p>Function calling, where tools are declared by schema and the model returns matching arguments, and increasingly the Model Context Protocol for connecting tools.</p>
+<p>It depends on how quickly errors are detected, whether actions are reversible and what a bad decision costs. Automate the cheap and reversible; supervise the rest.</p>
+<p>Wrong tool calls, runaway spend, confident action on dirty data and brand drift at scale. Missing audit trails make all of them harder to diagnose.</p>
+<p>An AI marketing agent is less magic than it sounds: a goal, a set of tools and a loop with limits. The model's intelligence matters, but the system around it decides whether it is safe to run. Define the tools narrowly, enforce limits in code, log everything, start read-only and widen autonomy only as the evidence supports it.</p>
+<p>Get the freshest news and resources for developers, designers and digital creators in your inbox each week</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://developers.googleblog.com/announcing-long-context-training-on-tpus-with-maxtext-context-parallelism/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.sitepoint.com/what-an-ai-marketing-agent-actually-does-and-how-to-build-a-guarded-one/?utm_source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
