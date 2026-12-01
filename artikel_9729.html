@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>tokenizers v1: encode, decode and scaling, measured</title>
+    <title>We Deleted 382 Playwright Tests and Made Our Software More Reliable</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9729.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,54 +15,59 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>tokenizers v1: encode, decode and scaling, measured</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-11-30</p>
+        <h1>We Deleted 382 Playwright Tests and Made Our Software More Reliable</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-01</p>
         
         <div class="article-body">
-            <img src="https://huggingface.co/blog/assets/tokenizers-v1/thumbnail.png" alt="tokenizers v1: encode, decode and scaling, measured" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://hackernoon.imgix.net/images/hnDrcNS3vSYYAneclDfYGA4In0Q2-gka3a0o.png" alt="We Deleted 382 Playwright Tests and Made Our Software More Reliable" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://huggingface.co/blog/assets/tokenizers-v1/thumbnail.png" alt="tokenizers v1: encode, decode and scaling, measured" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://hackernoon.imgix.net/images/hnDrcNS3vSYYAneclDfYGA4In0Q2-gka3a0o.png" alt="We Deleted 382 Playwright Tests and Made Our Software More Reliable" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>The tokenizer has not historically been the bottleneck within ML workflows. Compute-wise, tokenization is light compared to the heavy modeling happening in the rest of the pipeline. Yet, in some cases, it has rapidly become key to accelerating (or slowing down) your machine learning work.</p>
-<p>As models become faster and workloads scale, that balance begins to shift. Training on massive datasets, serving many concurrent requests, or repeatedly processing long inputs can put enough pressure on the tokenizer that it starves the model of data.</p>
-<p>This is why we have chosen to heavily focus on performance for the upcoming version 1 of tokenizers. Tokenization should be light and should scale with your workflow. Your GPUs should never sit idle waiting for the CPU to complete its tokenization.</p>
-<p>In this article, we look at what makes v1 faster than v0.23, often by tens of times.</p>
-<p>This work was entirely possible thanks to the rest of the ecosystem. Tokenization is a very active area of open source work, and libraries such as gigatoken, tiktoken, kitoken, tokie, fastokens, wordchipper and ai-tokenizer, as well as many others, have each pushed on what a fast tokenizer can be. We read that work, and several of the ideas below reached us because another project showed they were worth trying.</p>
-<p>Before this refactor, tokenizers was nowhere near the performance it could have had, so contributing to it may not have seemed worth it. With this refactor, we hope to make clear that we intend tokenizers to be a library worth contributing to.</p>
-<p>We also thank IBM, NVIDIA, and the ExecuTorch team for contributing patches and helping us test across a wide range of hardware to broaden platform support.</p>
-<p>We showcase results for the release candidate of tokenizers v1 against other widely used alternatives. We go over single-threaded, multi-threaded, scaling across threads, per-model comparison, per-language comparison, latency, decoding throughput, memory heap, as well as crate size.</p>
-<p>We run this from the tokbench repository, and add a command to rerun the benchmarks on your hardware if you would like to do so.</p>
-<p>v1 will produce the same token IDs as v0.23. The goal was to preserve the output, the API, the vocabulary and the merge ranks, and improve everything that can be improved. That includes breadth. The library stays general across tokenizer families rather than specialising on BPE, so v1 loads everything v0.23 loaded.</p>
-<p>A tokenizer converts text into the list of integers a model reads. tokenizers runs that conversion in four stages. Normalization applies operations such as lowercasing or Unicode normalization to the raw text. Pre-tokenization splits the text into smaller pieces called pre-tokens. The model turns each pre-token into tokens and maps them to IDs in its vocabulary. Post-processing adds any special tokens the model expects.</p>
-<p>The model stage is where most of the work described here happens. Eight of the ten model families measured in this article use byte pair encoding, or BPE. BPE starts from the bytes of a pre-token and repeatedly joins the highest ranked adjacent pair until no ranked pair remains. The ranking is learned when the tokenizer is trained and ships with it, so the same text always produces the same IDs. A merge never crosses a pre-token boundary. The other two families use WordPiece and Unigram, the two other model types the library supports.</p>
-<p>The tokenization pipeline page documents the four stages. Tokenization algorithms documents BPE, WordPiece and Unigram.</p>
-<p>Each stage was worked on. These are the changes that mattered:</p>
-<p>BPE models use a regular expression to split the input text into smaller, easier to process chunks called pre-tokens. Merges happen inside a pre-token and never across the boundary between two of them, so this split decides what the rest of the pipeline sees.</p>
-<p>That regular expression is a fixed parameter of the model. It ships with the tokenizer and never changes at runtime, so there is no need for a general-purpose regex engine to interpret it on every encode. An equivalent splitting function can be written by hand, once, for the pattern a given model actually uses.</p>
-<p>A hand-written function can then use the SIMD instructions (single instruction, multiple data) of a modern CPU, which apply one operation to many bytes at once and suit UTF-8 text well. bitcannon views the input's bytes as parallel streams of bits, so boundaries fall out of boolean operations across whole registers instead of a scan that advances one character at a time. It decides 64 bytes per register operation. The same idea drives Parabix for text processing and simdjson for JSON.</p>
-<p>This depends on recognising the pattern. A handful of grammars cover most byte-level BPE models, and a tokenizer whose pattern is not among them keeps the regex path and none of this speed-up. That is why the gains above vary as much as they do.</p>
-<p>Real text contains many repeated words. Because BPE always produces the same token IDs for a given pre-token, v1 can save the result after processing it once. A thread-local cache maps each pre-token's bytes to its token IDs, allowing later occurrences to skip the merge process.</p>
-<p>Naturally, as the input grows, the number of unique words can grow more slowly than the total number of words. Repeated words then account for an increasing share of the input. New words still appear, which accounts for the occasional misses in the animation below.</p>
-<p>Caching works best when the input contains repeated pre-tokens. Input with few repeated pre-tokens can pay for lookups without receiving many hits.</p>
-<p>The next major cost comes from the BPE merge loop. For each pre-token, the loop repeatedly finds the highest-priority adjacent pair and merges it. The previous implementation allocated new memory for every call and built a new priority queue for every pre-token.</p>
-<p>v1 reuses a scratch buffer owned by the caller, removing those repeated allocations. It stores symbols in a flat array and links adjacent symbols by their positions in that array, which makes updates during merging cheaper. It also processes a batch of pre-tokens in a single model call.</p>
-<p>Each candidate pair is also packed into a single 64-bit value, with the merge rank in the high bits. Comparing two candidates is then just comparing two integers, and "no merge here" is the largest possible value, so the loop finds its next merge without a branch.</p>
-<p>Small differences in benchmark design can produce large differences in tokenizer performance. We used the following rules to keep the comparison consistent across engines.</p>
-<p>Repeatedly encoding one document can be faster than encoding a stream of distinct documents on the same build. The first approach measures performance when the entire document is already represented in the cache. The second measures performance on new input while allowing previously seen pre-tokens to remain cached.</p>
-<p>Both conditions are sometimes described as "warm," even though they measure different workloads. Our headline results use distinct documents, and the complete corpus is too large to fit in the cache. Tokenizer benchmarks should identify which workload they use because the choice can dominate the result.</p>
-<p>Across the ten model families v1's encode path covers, it encodes text 3 to 30 times faster than v0.23 with one thread on an Apple M4 Max. The low end is t5-base, the high end gpt2. It scales at 76% of linear across eight workers. Throughout these changes, v1 produces exactly the same token IDs as the released library.</p>
-<p>The overall improvement comes from several changes working together: a hand-written splitter in place of a regex engine, a cache that answers a repeated word without merging it again, a merge loop that never touches the allocator, and one model call per batch of pre-tokens instead of one per pre-token. Each reduces the work done at a different point in the pipeline.</p>
-<p>The next priority is support for more model families. We will move additional models onto the new merge loop before 1.0.0. Once the release candidates stabilize, the next step will be bringing about the improvements within the transformers library and the rest of the ecosystem which depend on the tokenizers library.</p>
-<p>This post is generated from tokbench results and will be updated as support expands.</p>
-<p>A release candidate for v1 is on crates.io. The API you call is the one you already call, so the only thing that changes is which build you install.</p>
-<p>Training is behind a default-on feature that pulls a C++ dependency with it. If you only need to encode, turn it off to exclude the training implementation:</p>
-<p>Encoding is unchanged: same call, same ids.</p>
-<p>Every figure in this post was measured against this crate. The Python bindings wrap the same code and are built from bindings/python, but they add per-call overhead that none of these measurements include.</p>
-<p>The benchmarks in this post cover the completed release-candidate work listed first. The remaining sections show what is still required for 1.0.0 and what we plan to explore afterward.</p>
-<p>This work is in the Rust pre-release on crates.io:</p>
-<p>Will have to try it out. Data seems real good.</p>
+                <p>Automation Architect & Lead SDET | Killing flaky tests and breaking pipeline bottlenecks.</p>
+<p>Automation Architect & Lead SDET | Killing flaky tests and breaking pipeline bottlenecks.</p>
+<p>Automation Architect & Lead SDET | Killing flaky tests and breaking pipeline bottlenecks.</p>
+<p>My phone went off at 3:14 AM on a Wednesday in October.</p>
+<p>PagerDuty was yelling about billing-service v2.18.4 throwing HTTP 422 errors on /api/v2/subscriptions/upgrade. When I stumbled to my desk and opened Datadog, 114 enterprise customers had already failed to add seats to their workspaces. Support had 29 tickets sitting in Zendesk.</p>
+<p>The weird part? Every single check on the release PR had passed. All 412 Playwright specs were green. Not a single flake, not a single retry.</p>
+<p>I pulled up the exact test that was supposed to guard that flow: tests/e2e/billing/seat-upgrade.spec.ts. A junior engineer had generated it with an AI coding assistant four months earlier during our big "80% E2E coverage by Q3" push, and three of us—myself included—had rubber-stamped the PR because the diff looked clean and the CI badge was green.</p>
+<p>Here is what that test actually did when the upgrade button broke: it clicked "Add 5 Seats", caught a timeout waiting for the Stripe confirmation modal because .catch(() => false) was wrapped around the assertion, and exited with code 0.</p>
+<p>It passed. Every single time. Even when the feature was completely dead.</p>
+<p>Back in May, our VP of Engineering wanted faster release cycles without hiring two more QA engineers. At the time, our small platform team (four full-stack devs, one DevOps engineer, and me as Lead SDET) maintained 48 hand-written Playwright specs on GitHub Actions. They took about 4 minutes to run and caught real regressions.</p>
+<p>Then someone demoed generating Playwright specs straight from Jira tickets and DOM snapshots. Within 18 days, our suite ballooned from 48 tests to 412. Management loved the coverage chart. Slack had celebratory emojis every time a PR added 30 new .spec.ts files.</p>
+<p>Nobody noticed the slow rot until August.</p>
+<p>By September, our GitHub Actions bill for ubuntu-latest 8-core runners had climbed from $890/month to $4,180/month. A single PR took 19 minutes and 42 seconds to clear E2E, even sharded across 12 parallel workers. Developers started hitting "Re-run failed jobs" without reading the trace viewer, because 30 to 40 tests flaked on any given afternoon.</p>
+<p>And yet, bugs kept leaking into production. The October billing incident was just the one loud enough to wake me up at 3 AM.</p>
+<p>So I blocked off two days, pulled every single .spec.ts file into a spreadsheet, and audited all 412 tests by hand. (Glamorous work.) By Friday evening, I opened a PR that deleted 382 of them.</p>
+<p>Almost every bad test fell into one of five patterns. Not because the AI was "dumb"—it wrote syntactically valid TypeScript that looked great in a 400-line GitHub diff—but because LLMs optimize for passing the run rather than proving the system works.</p>
+<p>This was the culprit behind the 3 AM billing outage, and I found variations of it in 94 different files.</p>
+<p>When an AI assistant runs a generated test locally and hits an async race condition, its default instinct is to make the error go away. Sometimes that means adding a try/catch. Sometimes it means asserting on something that is always on the page anyway.</p>
+<p>Here is an almost verbatim version of what was sitting in seat-upgrade.spec.ts:</p>
+<p>Look at that if (modalVisible) block. If the modal appears, it checks the text. If the backend throws a 422 and the modal never renders, it silently skips the check and asserts that the word "Billing" is still on the page.</p>
+<p>I missed it in code review because I skimmed the bottom expect(...) and saw a getByRole locator. My fault, honestly. When a PR has 14 new test files in it, your brain goes on autopilot around file number four.</p>
+<p>I counted 217 calls to page.waitForTimeout() across the 412 specs.</p>
+<p>Most of them were between 1500 and 5000 milliseconds. Why? Because when you ask an AI to fix a flaky click on a React drawer animation or a debounced search input, await page.waitForTimeout(3000) is the fastest way to make the local test turn green.</p>
+<p>Multiply 217 arbitrary sleeps by 3 seconds average, add CI retries, and you get ~11 minutes of pure dead air per pipeline run. We were literally paying AWS/GitHub compute rates to watch Node.js setTimeout count to three.</p>
+<p>For components that lacked data-testid attributes, the generated tests fell back to DOM archaeology:</p>
+<p>Whenever a frontend dev changed gap-4 to gap-6 or wrapped a card in a new container, 18 tests exploded. Nobody wanted to debug why div:nth-child(3) stopped matching, so engineers either asked the AI to regenerate the whole file (adding more .catch(() => false) bands-aids) or disabled the spec with test.skip().</p>
+<p>At the peak in September, we had 47 skipped tests that nobody owned.</p>
+<p>About 60 of the specs tested complex multi-step forms by intercepting every backend call with page.route() and returning hardcoded JSON fixtures that the AI invented on the spot.</p>
+<p>Those fixtures did not match our Go backend's actual response shape. One test mocked /api/v2/invoices with total_cents: 4900, while production returned amount_due: "49.00" as a formatted string. The test was 100% green and 100% fiction. (If you want the full horror story on why over-mocking breaks production, this breakdown—well, we learned that lesson separately the hard way too.)</p>
+<p>Because different developers prompted AI assistants for different Jira tickets over four months, we ended up with 11 separate tests that all logged in, navigated to /projects, created a project, and checked that the project name appeared in the sidebar.</p>
+<p>Out of 412 specs, 30 survived the purge. Twenty-two of those were from our original 48 pre-AI suite, and eight were AI-drafted tests that a human had heavily rewritten around real API responses.</p>
+<p>Here is the exact before-and-after from the seat-upgrade.spec.ts rewrite we shipped on that Thursday afternoon:</p>
+<p>Deleting 382 tests felt great for about 48 hours. Then I realized something obvious: without an automated gate, someone on the team would paste another AI-generated test into a PR by next Tuesday, and we would be right back where we started.</p>
+<p>Code review does not scale against 500-line test diffs. Humans get tired at 5 PM on a Friday and hit "Approve."</p>
+<p>So instead of writing a Confluence doc nobody would read, I spent a Saturday morning writing a standalone TypeScript AST checker using the typescript compiler API (which was already in node_modules). It runs in CI in 14 seconds and fails the build before GitHub Actions even boots a Playwright browser.</p>
+<p>Here is the exact script we dropped into scripts/audit-playwright-tests.ts:</p>
+<p>And here is the GitHub Actions job that runs it as a hard prerequisite before e2e-shards is allowed to start:</p>
+<p>The first week we turned this on, it blocked three PRs from merging—two of them mine, honestly, where I had left a quick waitForTimeout in while debugging locally and forgot to clean it up.</p>
+<p>By November, our numbers looked completely different:</p>
+<p>Did we ban AI coding tools for writing tests? No. I still use them to scaffold Playwright page objects or generate boring TypeScript types from an OpenAPI schema.</p>
+<p>But we stopped letting AI decide what to assert, and we stopped treating test file count as a proxy for safety. A test suite with 34 honest assertions you actually trust beats 412 green lies every day of the week—especially at 3:14 AM.</p>
+<p>Enforcing Observability Contracts in CI/CD With Open Policy Agent</p>
+<p>Automation Architect & Lead SDET | Killing flaky tests and breaking pipeline bottlenecks.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://huggingface.co/blog/tokenizers-v1" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://hackernoon.com/we-deleted-382-playwright-tests-and-made-our-software-more-reliable?source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
