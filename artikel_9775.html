@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Transformers Model Integration Contracts</title>
+    <title>Killed any mutants lately?</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9775.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,142 +15,215 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Transformers Model Integration Contracts</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-01</p>
+        <h1>Killed any mutants lately?</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-02</p>
         
         <div class="article-body">
-            <img src="https://huggingface.co/blog/assets/transformers-mic/mic-logo.png" alt="Transformers Model Integration Contracts" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://huggingface.co/blog/assets/transformers-mic/mic-logo.png" alt="Transformers Model Integration Contracts" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            
+            
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>On July 30, 2026, Transformers enabled PyTorch's scaled dot-product attention
-(SDPA) for T5. As a side effect, UMT5's decoder could attend to future tokens.
-During training, it could peek at the answer it was supposed to predict.
-Nothing crashed, and the bug stayed in main for almost two months.</p>
-<p>When we later replayed those commits, a small UMT5 model running on CPU flagged
-it on every one of them. This post is about that model and the tests built
-around it.</p>
-<p>Transformers supports over 750
-model types, and its test suite is big: 88,000+ CPU tests on main, plus
-200,000+ GPU tests in a daily run. Model tests are only part of it: we also
-test pipelines, training, distributed execution, quantization and attention
-kernels.</p>
-<p>The integration tests load real checkpoints and exercise the model's API on
-real hardware. Running all of that on every PR would mean keeping a lot of GPUs
-busy all day long, which isn't practical. By the time a scheduled run finds a
-regression, it may already be in main.</p>
-<p>Our approach is to shrink the model instead. We build a fixture: a small
-model made from the real checkpoint's configuration, with fewer and narrower
-layers but every kind of layer it has, and its tokenizer and processor files
-unchanged. It is published once, then reused. We run "fast integration tests"
-against it on a cheap CPU runner. In our
-CPU study,
-the experimental UMT5 fixture used 66 MB of weights; the source checkpoint
-is 1,227 MB.</p>
-<p>This also covers very large models: some don't fit on our standard GPU
-runners, but their fixtures run on CPU.</p>
-<p>Model integrators already build tiny test models (Transformers' tiny-random-*
-checkpoints). We wanted a common recipe, and
-checks that go beyond loading the model and running a forward pass. The UMT5
-bug would have passed a forward pass just fine.</p>
-<p>Fixtures won't replace full integration tests, but on PRs they give us a
-chance to catch bugs before they reach main.</p>
-<p>transformers-mic is a proposed
-standard for packaging these tests. A Model Integration Contract (MIC) has
-three parts:</p>
-<p>The contract holds if running the usage path on the fixture still produces the
-baselines.</p>
-<p>A contract covers an architecture and a usage path, not a single checkpoint:
-compatible checkpoints can share a fixture, while each keeps its own expected
-results. We publish them in huggingface-mic.</p>
-<p>For example, the SmolLM contract generates from prompts such as "The capital
-of France is" and compares its token IDs with a recorded answer. After loading
-the model and tokenizer, the generation code is, simplified to one prompt:</p>
-<p>It also compares training loss, checks that gradients are finite and verifies
-that an optimizer step changes the weights. See the full
-usage.md.</p>
-<p>A fleet dataset
-on the Hub pins each MIC to a frozen revision, along with the package versions
-used to record its baselines. Each CI run records the fleet revision it
-used, so we can reproduce it later.</p>
-<p>On a PR, we pick MICs based on the files the patch changes.</p>
-<p>We replayed frozen MICs over five months of Transformers commits. The small
-UMT5 fixture flagged the regression from its introduction on July 30, 2026
-until its fix on September 28.
-Label log-probabilities differed from the reviewed baseline by 1.22 and training
-loss by about 0.20.</p>
-<p>One detail mattered: the contract used SDPA, the default attention path.
-Running only the eager attention variant missed the bug. A fixture only
-helps if it goes through the same code as the real checkpoint.</p>
-<p>We then reverted the fix on a proof branch in Transformers' CI. The check
-failed with the same differences, and the selected T5 contract's runner step
-took 13.4 seconds on CPU, excluding setup.</p>
-<p>The replay results
-and the CI demo
-have the measurements and reproduction details.</p>
-<p>The first recipe was simple: make the dimensions smaller and keep fewer
-layers. That wasn't enough for mixed architectures. Keeping two layers is no
-use if both use sliding attention and the full-attention layers disappear.</p>
-<p>We also keep the original weights file format. Otherwise we would skip the
-conversion code that runs when a user loads the real checkpoint.
-The full recipe
-has more detail.</p>
-<p>The Llama 4 Scout shrink report
-shows what this looks like on a big model. 108.6 billion parameters become 44.7
-million. The vision stack goes from 34 layers to 2 and the language stack from
-48 to 4, keeping the checked layer kinds and MoE routing style.</p>
-<p>Our CLI, tmic, creates the contract and builds the fixture. For a new
-model, an LLM drafts the usage code and manifest, and CPU and GPU runs measure
-the candidate baselines. The LLM drafts; it doesn't approve. Changed
-expectations require human review.</p>
-<p>To try it on your machine, use your source checkpoint in place of org/model:</p>
-<p>It drafts the contract, builds the fixture and records its baselines on your
-machine, asking you to review each step, and stops before uploading anything.
-For a new model, the draft comes from an LLM through Inference Providers, billed
-to your own account (--bill-to ''). The
-CLI docs
-cover the individual steps.</p>
-<p>We used agents to build MICs across model families. When they hit an edge
-case, we fixed the recipe itself rather than the one fixture, with help from
-model experts. The published models and remaining gaps are in the
-coverage space.</p>
-<p>With random weights, our Whisper fixture barely responded to changes in
-the audio. It ran, but that made it a poor test of the audio path.</p>
-<p>So we trained it on a few tones paired with words such as "red" and "green".
-We weren't teaching it speech recognition, just making audio changes visible
-in its outputs. In our weight-initialization study,
-the random Whisper fixtures caught 18 of 24 injected faults. The overfit
-fixtures caught all 24.</p>
-<p>That gives us two ways to build the weights:</p>
-<p>The Whisper result doesn't settle which is better. Those were synthetic
-faults, and we haven't found a real regression caught only by the overfit
-version. Both versions missed an assisted-decoding bug that the real Whisper
-checkpoint exposed.</p>
-<p>So we keep random weights when they pass the checks, and overfit when we need
-better sensitivity or readable answers. Training takes seconds, but it is one
-more step that can fail to converge, and one more thing to maintain. The comparison
-has the results for both.</p>
-<p>As of November 1, 2026, the MIC job in Transformers CI
-reports failures without blocking PRs. Whether it should block depends on
-things we haven't measured yet:</p>
-<p>We also don't know how many bugs, like the Whisper assisted-decoding one, only
-show up with real weights, or whether overfitting catches real bugs that random weights miss.</p>
-<p>Coverage is still partial, across model families and the APIs people use.
-When a regression slips through, we can add the missing usage path and replay
-it on the broken and fixed versions. We'll keep existing tests until their
-coverage is accounted for.</p>
-<p>Finally, we'd like to link original Hub model pages to their MICs, so a
-developer or an agent using a checkpoint could start from an example tested on
-that checkpoint, its environment and its expected outputs.</p>
-<p>Want to help? Pick an uncovered model from the
-coverage space, try
-the tmic workflow,
-and contribute a usage path or review a generated contract.</p>
-<p>MIC contract coverage of Transformers model types</p>
-<p>t5/umt5 in a blog post in 2026, never thought I’d see the day 😍</p>
-<p>MIC contract coverage of Transformers model types</p>
+                <p>These days, nearly everyone has automated tests running in ci. It’s also
+popular to attempt to measure the effectiveness of the test suite, by seeing how
+well it covers the code under test. A low number for the measured test
+coverage means there is business logic that isn’t exercised by tests.</p>
+<p>When people measure test coverage, they nearly always measure statement
+coverage or the more exhaustive branch coverage. Would you be surprised if I
+told you both are wrong? There is only one type of test coverage that tells us
+about gaps in the test suite, and it’s called mutation coverage. It’s rarely used.</p>
+<p>To compute the mutation coverage for a test suite, we generate large numbers of
+copies of the code under test. In each copy, we deliberately inject a small bug
+in the program logic. Here are examples of bugs we can create11 This is a very
+small list of examples. Others have made longer lists, plus you can retrieve
+more bugs from your git logs. Find small commits that fix bugs, and then use the
+reverse of that commit as a bug-producing tweak.:</p>
+<p>These injected bugs are called mutations, and the copy of the code with a
+deliberately injected bug is called a mutant. Once we have produced a mutant,
+we run the full test suite for it, and if the tests still pass, the mutant is
+known to have survived. A surviving mutant points to a gap in the tests,
+because we know there was a bug in the code (we just inserted it), and the tests
+still all passed.22 There’s a small imprecision here, because a mutation isn’t
+guaranteed to introduce a bug. Some mutations preserve the behaviour of the
+program (e.g. because they add an operation that is idempotent with one that was
+already there), and those mutations aren’t bugs. This means it’s probably
+unrealistic to aim for 100 % mutation coverage, but every real codebase I’ve
+tried mutation testing on has had less than something like 40 % mutation
+coverage, so there’s plenty of room for improvement.</p>
+<p>Mutation coverage answers the question “how often does our test suite actually
+detect bugs?” I think it’s fairly obvious that mutation coverage is the
+criterion that matters for test coverage.</p>
+<p>As a concrete example for this article, I want to use one of my favourite
+scripts of all time, written many years ago by Ward Cunningham. It takes a
+receipt of costs and expenses made by a group of friends, and works out who is
+owed how much, by whom, so that contributions are evened out. In less than 15
+lines of awk, it parses and produces a text file format that serves as both
+data storage and convenient user interface.33 This article could have used
+anything else as an example, but I really want to show off this script. It’s
+exactly what we should strive toward when we make software. This is what great
+product decign is: do only what is needed, in a way that lets you get away with
+as little code as posible.</p>
+<p>We’ll pretend someone named Keith has made a copy of this script to handle
+expenses incurred during a conference he visited with some colleagues. Because
+he’s a conscientious person, he took the time to add a few automated tests to
+it. To ensure no gaps in the testing, he measured branch coverage, which is
+more exhaustive than the more commonly used statement coverage.</p>
+<p>Here are the test cases Keith came up with.</p>
+<p>Case 2: Multiplication and division works.</p>
+<p>Case 3: The CR and DB operations negate the amount.</p>
+<p>Case 4: Variables store sums and can be recalled.</p>
+<p>With these test cases, Keith gets 100 % branch coverage, which implies he also
+has 100 % statement coverage, and since all tests pass, he assumes he
+successfully copied the script.</p>
+<p>Unfortunately, once he tries using the script, he ends up with wildly incorrect
+numbers. That means his test suite has gaps and lets through invalid behaviour,
+despite the complete branch coverage. Mutation testing will reveal where the
+gaps are.</p>
+<p>Some languages have tools that support a high level of automation for mutation
+testing:</p>
+<p>I can’t find any ready-made solution for mutation testing in awk, which fits
+into a more general pattern: good tooling for mutation testing is rare.</p>
+<p>We can, of course, generate mutations by hand. With the right interface, it
+wouldn’t even be that tedious.44 I’m picturing a hotkey in our editor that
+saves the current edit in a file as a mutant patch, and then restores the
+original file again so we can create the next mutant right away. We could easily
+create hundreds of mutants in a few minutes this way. Even with human-generated
+mutants, it’s possible the bottleneck is still running the test suite. I get
+tempted to create an Emacs minor mode that enqueues mutation patches in the
+background, and collects statistics that get refreshed into a grep buffer for
+surviving mutants … but that’s a project I can’t take the time for right now.
+But we could also have a language model generate the mutations for us. It might
+not do it as well as a human would, but the task is simple enough that even
+cheaper models are unlikely to mess it up too bad.</p>
+<p>One of the benefits of creating mutants by hand – or generating them with
+language models – is that mutations can be made across languages in a single
+project. We can inject bugs into templates, browser frontend code, backend
+logic, model definitions, database queries, infrastructure configuration, etc.
+all through the same mechanism. We can cover the entire technology stack at
+once!</p>
+<p>When I do this with language models, I supply instructions that tell the
+language model to</p>
+<p>In the end we get a list of which mutants survived, i.e. which parts of the
+program logic were not covered by tests. Then we can get to work on adding test
+cases, or modifying existing test cases, to make sure those parts of the program
+logic are exercised too.66 A better-performing language model can also be used
+to help figure out why there are gaps, and propose changes to the test suite to
+close those gaps. This works reasonably well because the feedback and proofs are
+all mechanical; there is a specific command we can run to know whether we’ve
+closed all gaps. This works because mutant coverage is a metric that’s difficult
+to Goodhart. (No metric is immune, but the easiest way to fix mutant coverage
+problems is typically to do the right thing.)</p>
+<p>Keith learns about mutation testing, and decides to try it to find out where the
+bug in his copy of the script hides. He thinks of 21 mutants, of which seven
+survive. This means he measures a mutation coverage of 67 %. Despite the
+complete branch coverage of his test suite, the amount of program logic covered
+by tests is only around 2/3.</p>
+<p>The following list shows the mutants that survive, i.e. the bugs that make it
+through his test suite. Note that there’s some overlap between them; I
+intentionally chose low-quality mutations for this article to illustrate that
+mutation coverage works even when you don’t spend a lot of effort on generating
+mutants. It’s a very powerful technique.</p>
+<p>Keith looks at these bugs, a little surprised that his tests let them through
+despite the complete branch coverage, and adds a few more test cases.</p>
+<p>Case 5: definitions reset the running total.</p>
+<p>Case 6: blank lines reset the running total.</p>
+<p>Case 7: single-number lines do not reset the running total.</p>
+<p>Case 8: the SUM variable is computed freshly in each reference.</p>
+<p>Case 9: negative totals are formatted with two decimals.</p>
+<p>Case 10: values with currency suffixes are numbers.</p>
+<p>Case 11: variable names must be space delimited.</p>
+<p>When Keith runs the expanded test suite, it immediately detects the bug in his
+script. Test case 6 fails, because it prints the final sum as 8.00 instead of
+the expected 3.00. This is the information Keith needs to find and fix the
+typo in his copy of the script:</p>
+<p>With this, his script is a correct copy and works.</p>
+<p>It is worth pointing out that this specific typo wasn’t one of the mutations he
+came up with. None of his mutations touched the buggy statement, but that’s also
+not necessary for mutation testing to work. Mutation testing reveals where
+bugs can still hide, regardless of what the specific bugs are. The test cases
+induced by mutation testing will reveal lots of different bugs that can hide in
+the same place as the surviving mutant.</p>
+<p>I think most people agree this is such an obvious way to measure test coverage.
+We ask literally the one question that matters: how many bugs are detected by
+our test suite? This is the same idea as the red phase in the tdd mantra of
+red–green–refactor: if we haven’t seen the tests fail for an incorrect
+implementation, how can we have any faith in their discriminatory
+power?77 With the data we get out of the mutation test, we can also grade the
+effectiveness of individual test cases in our test suite. Maybe some of them
+aren’t pulling their weight in killing mutants, and we could remove them without
+losing any power. When that allows us to remove expensive and/or slow test
+cases, that’s really nice.</p>
+<p>Yet! I have never seen mutation testing used in the wild. Not once. I was
+introduced to it in university, and I, naïve at the time, assumed everyone used
+it. Then I got out into the workforce and realised people in the industry
+haven’t even heard of it.</p>
+<p>At first I thought cost was the reason it’s unpopular. Both generating mutants
+(if done by a human), and running the test suite for each of them (if the tests
+are expensive and/or slow) can seem prohibitive. But on closer inspection, that
+can’t be the reason. With the right interface, it’s very cheap even for a human
+to generate a bunch of mutants. And while yes, running the full test suite is
+often expensive, mutation testing doesn’t require thousands of mutants to be
+useful.</p>
+<p>Even if we can only afford to test one mutant per day, that’s still giving us
+data we wouldn’t have otherwise. Remember, before we test our first mutant, we
+have no information on how well our test suite actually detects bugs. That
+first mutant is the first time we get any information on the quality of our
+test suite! In terms of value of information, it doesn’t get much better than that.</p>
+<p>And once we have tested one mutant, maybe we can upgrade to testing a new mutant
+once a day. When we have done that for a while, we can measure the cost of
+testing a mutant, pretend there’s a standard cost of not detecting a bug in the
+code, and together with our current mutation coverage, we get a specific figure
+for how many mutants it is economically defensible to test per day.</p>
+<p>There’s really no reason to wait. Start mutation testing today. See where it
+takes you.</p>
+<p>This is a very
+small list of examples. Others have made longer lists, plus you can retrieve
+more bugs from your git logs. Find small commits that fix bugs, and then use the
+reverse of that commit as a bug-producing tweak.</p>
+<p>There’s a small imprecision here, because a mutation isn’t
+guaranteed to introduce a bug. Some mutations preserve the behaviour of the
+program (e.g. because they add an operation that is idempotent with one that was
+already there), and those mutations aren’t bugs. This means it’s probably
+unrealistic to aim for 100 % mutation coverage, but every real codebase I’ve
+tried mutation testing on has had less than something like 40 % mutation
+coverage, so there’s plenty of room for improvement.</p>
+<p>This article could have used
+anything else as an example, but I really want to show off this script. It’s
+exactly what we should strive toward when we make software. This is what great
+product decign is: do only what is needed, in a way that lets you get away with
+as little code as posible.</p>
+<p>I’m picturing a hotkey in our editor that
+saves the current edit in a file as a mutant patch, and then restores the
+original file again so we can create the next mutant right away. We could easily
+create hundreds of mutants in a few minutes this way. Even with human-generated
+mutants, it’s possible the bottleneck is still running the test suite. I get
+tempted to create an Emacs minor mode that enqueues mutation patches in the
+background, and collects statistics that get refreshed into a grep buffer for
+surviving mutants … but that’s a project I can’t take the time for right now.</p>
+<p>I also ask for emphasis on mutations
+that seem like plausible mistakes. When the tests are fast to run, I think
+it’s better to get a larger set of dumb mutations, but when the tests are
+slow, higher quality mutations might be an edge. I don’t know. Someone should
+run the evals.</p>
+<p>A better-performing language model can also be used
+to help figure out why there are gaps, and propose changes to the test suite to
+close those gaps. This works reasonably well because the feedback and proofs are
+all mechanical; there is a specific command we can run to know whether we’ve
+closed all gaps. This works because mutant coverage is a metric that’s difficult
+to Goodhart. (No metric is immune, but the easiest way to fix mutant coverage
+problems is typically to do the right thing.)</p>
+<p>With the data we get out of the mutation test, we can also grade the
+effectiveness of individual test cases in our test suite. Maybe some of them
+aren’t pulling their weight in killing mutants, and we could remove them without
+losing any power. When that allows us to remove expensive and/or slow test
+cases, that’s really nice.</p>
+<p>If you liked this and want more you should
+                    buy me a coffee.
+                    That helps me turn my 170+ ideas backlog into articles.</p>
+<p>Shoutout to my amazing wife 
+                      without whose support I would never
+                    make it past the first sentence. ♥</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://huggingface.co/blog/transformers-mic" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://entropicthoughts.com/killed-any-mutants-recently" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

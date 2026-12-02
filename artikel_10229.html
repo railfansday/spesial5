@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Unlocking Stable On-Policy RL on TPU with Bitwise-Zero Train–Inference Mismatch</title>
+    <title>Chuck Schumer is reelected Democratic leader, defeating challenge from Chris Van Hollen</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_10229.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,48 +15,153 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Unlocking Stable On-Policy RL on TPU with Bitwise-Zero Train–Inference Mismatch</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-01</p>
+        <h1>Chuck Schumer is reelected Democratic leader, defeating challenge from Chris Van Hollen</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-02</p>
         
         <div class="article-body">
-            <img src="https://storage.googleapis.com/gweb-developer-goog-blog-assets/images/zero_tim_tpu_blog_header_1600x900.2e16d0ba.fill-1200x600.png" alt="Unlocking Stable On-Policy RL on TPU with Bitwise-Zero Train–Inference Mismatch" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://storage.googleapis.com/gweb-developer-goog-blog-assets/images/zero_tim_tpu_blog_header_1600x900.2e16d0ba.fill-1200x600.png" alt="Unlocking Stable On-Policy RL on TPU with Bitwise-Zero Train–Inference Mismatch" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            
+            
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Reinforcement learning (RL) for large language models is notoriously sensitive to numerical instability: even tiny discrepancies between rollout generation and gradient updates can destabilize training or stall convergence. In LLM RL, the model serves as the policy, π(action | previous tokens), and true on-policy learning requires every action in an update to be generated and evaluated by that exact same policy. While a synchronous loop ensures each rollout batch is scored using the same weights that generated it, a critical numerical requirement remains: the sampler and trainer must evaluate that policy identically.</p>
-<p>In practice, production RL stacks run sampling and training through separate, specialized execution paths. The sampler chooses each action token during incremental decoding and records its behavior logprob. The trainer evaluates the same token in batched forward-backward passes to compute its current logprob and gradients. Under the same weights, these differing execution paths can still assign different logprobs to the same token and context. The training schedule is on-policy, but the numerical execution has introduced a hidden off-policy gap that compounds over multi-turn trajectories.</p>
-<p>Our zero train–inference mismatch (Zero-TIM) implementation, developed in Tunix and verified at multi-host scale across 64 TPU v5p chips (DP8×TP8), closes this numerical gap. At the same weights, the sampler and trainer assign bitwise-identical logprobs to the same action and token history—bringing state-of-the-art, true on-policy stability to TPU RL training.</p>
-<p>A reduction is a tree of floating-point additions. Floating-point addition is not associative, so changing the tree changes where rounding occurs. The effect is easier to expose in bfloat16, which retains less precision than float32.</p>
-<p>The following bfloat16 example isolates the effect of reduction order:</p>
-<p>The same issue appears in model reductions: matrix products accumulate partial sums, normalization computes statistics, and tensor-parallel shards combine partial outputs. In our original stack, sampler decode and trainer forward used different token-array shapes and forward implementations. JAX specializes computations to their input shapes, and the training forward also runs inside a differentiated program.</p>
-<p>Across these paths, reduction order and intermediate precision were not consistently aligned. Floating-point rounding turned those arithmetic differences into different logprob bits. The weights and model equations were identical; the arithmetic was not.</p>
-<p>The contract is simple: across sampler decode, serving prefill, and trainer forward, all three paths must produce bitwise-identical logprobs for every sampled action—comparing raw floating-point bytes under the same rollout weights, token history, and sampling settings, with zero rounding or tolerance.</p>
-<p>Why three paths instead of two? In a decoupled RL stack, a direct sampler–trainer disagreement shows that a numerical gap exists, but not where it enters. Introducing serving prefill as a middle checkpoint turns alignment into a systematic two-step diagnostic that any RL stack can adopt:</p>
-<p>Sampler decode vs. prefill verifies that the serving engine agrees with itself between incremental token generation and full-sequence re-scoring, while prefill vs. trainer verifies that the serving and training engines agree across compilation and differentiation boundaries.</p>
-<p>Achieving Zero-TIM does not require merging the sampler and trainer into a single monolithic engine. Instead, we use a generalizable four-part recipe that bridges separate serving and training pipelines across multi-host TPU meshes: locking within-shard kernel accumulation, ordering cross-shard reductions, standardizing the logprob scoring tail, and wrapping serving kernels with custom differentiation rules.</p>
-<p>Inside each tensor-parallel rank, batch-invariant Pallas kernels control accumulation order and intermediate precision. Projection kernels traverse fixed contraction blocks in order, keeping the reduction blocking independent of token-row count. Partial products accumulate in float32, with explicit output casts.</p>
-<p>The production kernel initializes its scratch accumulator before the tile traversal, then applies this core to each tile:</p>
-<p>The next tile continues from the float32 accumulator, not the cast output. This construction covers the attention and MLP projections and the LM head. Dedicated kernels fix RMSNorm reductions and SwiGLU’s intermediate casts. The existing Pallas paged-attention forward is retained.</p>
-<p>For row-parallel projections, each tensor-parallel rank produces a partial output. We separate communication from addition: ppermute transports the partials, then every rank adds them in the same source-rank order.</p>
-<p>The reduction order is explicit in the program rather than selected by a collective implementation.</p>
-<p>Alignment must extend beyond model logits to the probability of the sampled action. Decode, prefill, and trainer apply matching sampling transforms, use the same fixed Pallas log-softmax construction, and select the recorded action token.</p>
-<p>Prefill and trainer score the action generated during rollout rather than choosing another action. We also preserve sampled token IDs across environment turns so that every path evaluates the same token history.</p>
-<p>The trainer reuses the serving prefill computation. Custom vector–Jacobian products retain the serving kernels for forward evaluation and provide their backward rules. The matmul example shows this separation:</p>
-<p>The differentiable replica mirrors the kernel’s accumulation and casts, but is used only to construct the pullback. Forward values still come from the serving Pallas kernel.</p>
-<p>Training places that forward inside a differentiated JAX program. We pass --xla_allow_excess_precision=false through XLA_FLAGS to the compiler process, constraining excess intermediate precision in the operations surrounding the Pallas kernels.</p>
-<p>Long trajectories are evaluated in fixed-size chunks, carrying the paged KV cache forward. All action logprobs feed the complete train-batch RL loss. The reverse pass propagates gradients through those cache connections and combines parameter-gradient contributions before the optimizer update.</p>
-<p>Across the AI systems community, eliminating train–inference mismatch has rapidly become a state-of-the-art requirement for stabilizing large-scale RL convergence. Recent open-source efforts—including vLLM with TorchTitan and RadixArk/LMSys Miles—have demonstrated how batch-invariant kernels and bitwise numerical alignment prevent off-policy drift during policy optimization.</p>
-<p>Our work delivers an open-source, modular JAX/XLA and Pallas implementation of this contract for TPU in Tunix. Verified across a multi-host 64 TPU v5p (DP8×TP8) mesh, these kernel and collective patterns provide a reusable blueprint that teams can adopt to achieve bit-exact on-policy RL across distributed JAX/TPU stacks.</p>
-<p>To benchmark our TPU kernels, we run a 200-step numerical verification test on the synthetic FrozenLake environment using a public Qwen3-8B checkpoint as a baseline test case using 64 TPU v5p chips with a DP8×TP8 mesh. The recipe uses a GSPO-token loss with leave-one-out advantages. We compare Standard training with trainer-old logprobs and no additional sampler correction, token-level truncated importance sampling (TIS), and Zero-TIM.</p>
-<p>The Zero-TIM configuration also uses token-in/token-out (TiTO) handling to preserve sampled token IDs across environment turns. The comparison runs retain their existing tokenization paths.</p>
-<p>Zero-TIM records zero mean absolute sampler–trainer logprob difference at every logged step in this window, while its training solve rate increases. Standard and TIS retain nonzero differences: TIS adjusts their contribution to the update without removing the underlying mismatch. Zero-TIM reaches higher observed solve rates in these runs.</p>
-<p>We developed Zero-TIM prototype as part of Tunix, Google's open-source, JAX-native library for LLM RL and post-training on Cloud TPU. The kernel patterns and three-way verification contract are modular by design—making them straightforward to adopt across existing multi-host JAX/TPU serving and training pipelines—and we are actively extending support to linear-attention and Mixture-of-Experts (MoE) architectures.</p>
-<p>Benchmarking MoE Training on Ironwood, Part 1: Scaling to 8K Chips</p>
-<p>From Files to Cited Answers in One API Call: Managed Ingestion and SearchDocuments in Agent Retrieval</p>
-<p>Multi-Turn Agentic Reinforcement Learning with Tunix and Gemma 4 on Google TPUs</p>
-<p>Securing Your Agents: A Hands-On Guide to Agent Anomaly Detection</p>
+                <p><p class="wp-block-paragraph">Democrats have elected New York Sen. <a href="https://www.fastcompany.com/section/chuck-schumer" rel="noreferrer noopener" target="_blank">Chuck Schumer</a> as Senate majority leader for the next Congress, rejecting an insurgent challenge from Maryland <a href="https://apnews.com/article/senate-democrats-van-hollen-schumer-5cc345ebec174e39debd10ded01a32b0" rel="noreferrer noopener" target="_blank">Sen. Chris Van Hollen</a> that was fueled by calls for change after the party’s <a href="https://apnews.com/article/midterm-election-house-senate-democrats-republicans-trump-f126e12e05b579a327b98481c0ae2226">massive wins</a> in <a href="https://www.fastcompany.com/section/midterm-elections">November’s election</a>.</p>
+
+
+
+<p class="wp-block-paragraph">The Senate Democratic caucus reelected Schumer behind closed doors and on a secret ballot Tuesday after a weekslong public <a href="https://apnews.com/article/van-hollen-schumer-senate-democratic-leader-6d74c189cb6c065c9a810a1cf1a53436" rel="noreferrer noopener" target="_blank">campaign by Van Hollen</a>, who was backed by progressive groups that have called for Schumer’s removal. The vote was 38-12 in favor of Schumer, according to three people familiar with the outcome.</p>
+
+
+
+<p class="wp-block-paragraph">After the vote, the two men appeared together in the Capitol and urged Democrats to move past the divisions of the leadership election.</p>
+
+
+
+<p class="wp-block-paragraph">Schumer thanked Van Hollen for standing with him, and said “one of the most important things we can do is unify.” He said that “Democrats will meet the moment successfully” for the rest of President Donald Trump&#8217;s term.</p>
+
+
+
+<p class="wp-block-paragraph">Van Hollen promised to work with Schumer and said the election was “an important opportunity for members to talk about changes going forward.&#8221; He said Democrats will focus on how “to advance a populist agenda that was the unifying message behind all of our candidates who ran.”</p>
+
+
+
+<p class="wp-block-paragraph">Democrats leaving the caucus meeting said they were eager to move on and talk about next year’s agenda.</p>
+
+
+
+<p class="wp-block-paragraph">Massachusetts Sen. Ed Markey, who voted for Van Hollen, said that Democrats must now “hold the Trump admin accountable, and deliver the bold, progressive agenda that Americans demand.”</p>
+
+
+
+<p class="wp-block-paragraph">At the White House, Trump said that he sees room to make deals with Democrats. “We have the power of veto and they want to make deals, and we want to make deals too,” Trump said.</p>
+
+
+
+<p class="wp-block-paragraph">Trump said that Schumer “did a good job and I think he deserves it.”</p>
+
+
+
+<h2 class="wp-block-heading" id="h-race-played-out-in-public-and-in-private">Race played out in public and in private</h2>
+
+
+
+<p class="wp-block-paragraph">While the two men align on most issues, Van Hollen had argued that Democrats needed a <a href="https://apnews.com/article/chris-van-hollen-democratic-senate-majority-leader-ac00cf5b627f3f244ab7c3dcb426392e" rel="noreferrer noopener" target="_blank">new face</a> after Schumer’s decade-long tenure as leader. As he made his case in public, Schumer built support in private conversations with senators.</p>
+
+
+
+<p class="wp-block-paragraph">And as Van Hollen argued that the party’s huge wins were a call for change, Schumer and his allies contended privately and publicly that it was an <a href="https://apnews.com/article/senate-schumer-elections-democrats-e63e4641ca5b7fca8b405c5330095f91" rel="noreferrer noopener" target="_blank">endorsement of his campaign strategy and recruitment efforts</a>. They also pointed to Schumer’s experience dealing with Trump and the incoming House Speaker Hakeem Jeffries, (D-NY).</p>
+
+
+
+<p class="wp-block-paragraph">The calls to unite could be complicated by progressive groups’ public push for Van Hollen and a grassroots backlash against Schumer that drove thousands of calls to senators’ offices in recent weeks.</p>
+
+
+
+<p class="wp-block-paragraph">There has also been speculation that Schumer could decide not to run for reelection to the Senate in 2028, giving the caucus another chance at new leadership. He did not address his future in the meeting.</p>
+
+
+
+<p class="wp-block-paragraph">“None, no assurances,” Schumer said after emerging from the closed-door caucus vote. “Not a single member who I talked with even asked me to do that as a condition.”</p>
+
+
+
+<h2 class="wp-block-heading" id="h-schumer-holds-on-as-leader">Schumer holds on as leader</h2>
+
+
+
+<p class="wp-block-paragraph">Schumer was always the favorite to win, with more than 15 publicly committed votes to Van Hollen’s six ahead of the meeting. Sens. Bernie Sanders of Vermont, Jeff Merkley of Oregon, Elissa Slotkin of Michigan, and Sens.-elect Abdul El-Sayed of Michigan, Peggy Flanagan of Minnesota, and Troy Jackson of Maine had all said they planned to vote for Van Hollen.</p>
+
+
+
+<p class="wp-block-paragraph">Leaving the room, Jackson said it’s “time to get stuff done.” The meeting was “very cordial,” he said.</p>
+
+
+
+<p class="wp-block-paragraph">After the vote, Markey, Sen. Peter Welch of Vermont, and Sen.-elect Adam Hamilton of Kansas said they voted for Van Hollen as well.</p>
+
+
+
+<p class="wp-block-paragraph">Other incoming freshman senators, many of them moderates from Republican-leaning states like James Talarico in Texas and Annie Andrews in South Carolina, have not said who they supported.</p>
+
+
+
+<p class="wp-block-paragraph">Sen.-elect Josh Turek of Iowa said he wrote in Illinois Sen. Tammy Duckworth because “for far too long, we have only had leadership from the coasts” and he had promised he would fight for more representation from the Midwest.</p>
+
+
+
+<p class="wp-block-paragraph">There will be 56 Democrats in the Senate next year, but not all of them voted. Connecticut Sen. Chris Murphy is rehabilitating after a stroke in October and said in a statement that he would miss the vote. Minnesota Sen. Amy Klobuchar did not participate because she was elected as her state&#8217;s governor and will resign before the next Congress.</p>
+
+
+
+<p class="wp-block-paragraph">Four senators did not vote, voted “present,&#8221; or voted for someone else. Because the elections in the Senate are by secret ballot—unlike the House, where the speaker is elected on the floor—senators are under no obligation to reveal which candidate they backed.</p>
+
+
+
+<h2 class="wp-block-heading" id="h-the-democratic-caucus-has-been-divided">The Democratic caucus has been divided</h2>
+
+
+
+<p class="wp-block-paragraph">A top concern for some Democratic senators was the lack of opportunities for advancement. Others wanted a younger, more dynamic messenger for leader or more opportunities for leadership positions.</p>
+
+
+
+<p class="wp-block-paragraph">At the same time, Schumer recruited several of the party’s winning candidates and raised money for them. And many believe he can get them moving quickly on legislation next year as an inside operator who can navigate intraparty politics and the 100-member Senate’s arcane rules. His first stint as majority leader from 2021 to 2025 was an intensely <a href="https://apnews.com/article/ketanji-brown-jackson-biden-congress-government-and-politics-a4b8bfafee21df884d0a71cfa770f32b" rel="noreferrer noopener" target="_blank">productive period</a> in the Senate.</p>
+
+
+
+<p class="wp-block-paragraph">Schumer has shared his ideas for next year&#8217;s agenda with the caucus, laying out a plan for the first 100 days to try to quickly pass legislation on healthcare, reverse tariffs, and act on other issues on a bipartisan basis. Democrats have also prepared to <a href="https://apnews.com/article/democrats-congress-trump-corruption-investigation-0b472576aa05c83547ca8de5a0d380af" rel="noreferrer noopener" target="_blank">launch multiple investigations</a> into Trump’s Republican administration.</p>
+
+
+
+<h2 class="wp-block-heading" id="h-schumer-has-drawn-criticism-from-the-base">Schumer has drawn criticism from the base</h2>
+
+
+
+<p class="wp-block-paragraph">Outside of the Senate, Schumer has drawn intense criticism from the party’s base. Some voters and progressive groups called for his removal in 2025 after he <a href="https://apnews.com/article/trump-schumer-senate-democrat-book-tour-spending-vote-afbfed35d906f9ad6c8e6e9114f8a431" rel="noreferrer noopener" target="_blank">voted with Republicans to keep the government open</a> and as they called for stronger opposition to <a href="https://apnews.com/hub/israel-hamas-war" rel="noreferrer noopener" target="_blank">Israel’s war in Gaza</a>.</p>
+
+
+
+<p class="wp-block-paragraph">“To deliver, we need new leadership,” Van Hollen said after he announced his run on November 12. “This isn’t about any one person—it’s about answering that call.”</p>
+
+
+
+<p class="wp-block-paragraph">Even as Schumer has redeemed himself within his caucus in the last year—leading them through a <a href="https://apnews.com/article/chuck-schumer-shutdown-senate-democrats-leadership-41e8051814b4191b79ee03475e9dda0a" rel="noreferrer noopener" target="_blank">government shutdown</a> and helping to orchestrate huge wins in the election—many in the Democratic base have agitated for generational change.</p>
+
+
+
+<p class="wp-block-paragraph">Van Hollen, 67, is not that much younger than Schumer, 76. But he positioned himself as a new face, pushing for Democrats to end the filibuster to get their priorities done quickly. He also backed other senators’ calls for comprehensive <a href="https://www.fastcompany.com/section/artificial-intelligence" title="AI">AI</a> legislation next year and suggested that Democrats may have to force a government shutdown over the Iran war.</p>
+
+
+
+<p class="wp-block-paragraph">Still, the Maryland senator acknowledged that he and Schumer are similar in many ways.</p>
+
+
+
+<p class="wp-block-paragraph"><em>—By Mary Clare Jalonick and Joey Cappelletti, Associated Press</em></p>
+
+
+
+<p class="wp-block-paragraph"><em>Associated Press writers Seung Min Kim and Collin Binkley contributed to this report.</em></p></p>
                 <p style="margin-top: 25px;">
-                    <a href="https://developers.googleblog.com/unlocking-stable-on-policy-rl-on-tpu-with-bitwise-zero-traininference-mismatch/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.fastcompany.com/91650851/congress-democrats-leadership-schumer-van-hollen-news-updates" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
