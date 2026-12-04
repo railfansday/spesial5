@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Post Quantum WireGuard, WireGuard v2, ongoing AI discoveries, and so forth</title>
+    <title>1.1.1.1 is a palindrome</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9745.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,99 +15,48 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Post Quantum WireGuard, WireGuard v2, ongoing AI discoveries, and so forth</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-03</p>
+        <h1>1.1.1.1 is a palindrome</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-04</p>
         
         <div class="article-body">
             
             
             
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Previous message (by thread): [PATCH net v4] wireguard: drain per-peer queues with sentinels
-
- Messages sorted by:
-[ date ]
-[ thread ]
-[ subject ]
-[ author ]
-
-
-
-
-Hey folks,
-
-If you've been following the Internet lately, I'm sure you've noticed
-the recent chatter [1] about mathematical advances via AI that might
-impact cryptographic security. I wanted to email you all to let you
-know that the WireGuard Project is aware of this, and is actively
-charting a path forward.
-
-Firstly, it seems this is as good of a time as any to mention that
-WireGuard has a 256-bit pre-shared key option. If you have the ability
-to use this, and you're worried about the implications of the various
-advances being made, you might consider using it. If you can actually
-pre-share a key over a secure offline means, the security of the
-WireGuard protocol comes down to breaking that 256-bit ChaCha20 key,
-which isn't going to happen, rather than any asymmetric primitive. If
-you can't pre-share a key like that, you can run a variety of PQ key
-exchanges (which I suppose now has come to implicitly stand in for,
-"primitives that are not yet broken by AI"), or multiple of such key
-exchanges combined, through an established WireGuard tunnel, and then
-pop the result into the pre-shared key slot. I believe some VPN
-providers are already doing this. These are both good solutions as
-things stand now.
-
-Moving forward, I've already begun investigating updating the protocol
-for a WireGuard v2. This is not an invitation to "let's all design it
-in a mailing list thread" or something. Rather, this is to inform you
-that things are in the works. As you know, WireGuard is designed
-around "versioned crypto." It seems like as things are broken, and we
-need to roll out new primitives and new ideas, being able to increment
-the version when needed is a good thing. When things are broken (well,
-hopefully before things are broken), we'll roll out new software, just
-like every other software issue that gets fixed.
-
-I should be frank though - it is certainly challenging (though
-hopefully not impossible) to come up with something really elegant
-that preserves all the properties we know and love about WireGuard,
-using the current crop of PQ crypto primitives. ECC was really in an
-ergonomic sweet spot, which we'll have to move on from. But so it
-goes. Cryptanalytic progress moves forward, and so will WireGuard.
-
-Jason
-
-[1] https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/
-
-
-
-
-
-Previous message (by thread): [PATCH net v4] wireguard: drain per-peer queues with sentinels
-
- Messages sorted by:
-[ date ]
-[ thread ]
-[ subject ]
-[ author ]
-
-
-
-More information about the WireGuard
-mailing list</p>
-<p>Previous message (by thread): [PATCH net v4] wireguard: drain per-peer queues with sentinels
-
- Messages sorted by:
-[ date ]
-[ thread ]
-[ subject ]
-[ author ]
-
-
-
-More information about the WireGuard
-mailing list</p>
+                <p>i have been incredibly fortunate enough to maintain nmrs, a rust library for talking to networkmanager over d-bus. this past july it became the networking backend for cosmic settings on pop!_os.</p>
+<p>not long after it was merged in, someone opened this issue:</p>
+<p>WireGuard import: IPv4 DNS/Address octets stored in reversed byte order (e.g. 10.2.0.1 → 1.0.2.10)</p>
+<p>the idea here is that when you import a wireguard config from something like proton or mullvad, the tunnel comes up and the handshake succeeds, but dns doesn’t resolve. in essence, the user would be under the impression that there’s no internet.</p>
+<p>the obvious first step was to see what nmcli did with the same file, which the reporter graciously did:</p>
+<p>alright, so networkmanager was fine, which meant the bug was in nmrs. (despite the issue title, the interface address was never affected, only dns.)</p>
+<p>this is the code in nmrs that set the dns servers on a connection:</p>
+<p>networkmanager wants an array of u32 and i have an Ipv4Addr. std has a From impl for exactly that! so that’s what got used.</p>
+<p>yet, the networkmanager docs describe ipv4.dns as:</p>
+<p>Array of IP addresses of DNS servers (as network-byte-order integers)</p>
+<p>and the rust docs for u32::from(Ipv4Addr) say:</p>
+<p>Uses Ipv4Addr::to_bits to convert an IPv4 address to a host byte order u32.</p>
+<p>one can quickly see that those two descriptions don’t agree! i couldn’t blame myself for missing it, because the number you get back looks right (to be frank, i did not even think about this edge case).</p>
+<p>10.2.0.1 becomes 0x0A020001: 0A is 10, 02 is 2, 00 is 0, 01 is 1, all in order. so even after the report, i sort of had to stew in this mess. it was extremely confusing.</p>
+<p>the problem is that networkmanager never reads it as a number. it reads the four bytes that number is stored as, one at a time, and expects them to be the octets in order. a little-endian machine stores the lowest byte first, so 0x0A020001 sits in memory backwards:</p>
+<p>the fix is to build the integer from the octets directly:</p>
+<p>i used from_ne_bytes over from_le_bytes or a swap_bytes() on purpose. d-bus carries the integer value across intact no matter what the endianness of either side is. the reinterpretation as bytes happens inside networkmanager, and networkmanager is on the same machine as nmrs. so the byte order that really matters is whatever the local machine’s is.
+i figure that from_le_bytes would fix x86 machines and produce the same bug for anyone on a big-endian one.1</p>
+<p>that line had been in nmrs since december of 2025, and the tests covering it passed for seven months. this is one of them:</p>
+<p>i confidently merged this in without thinking twice about it. in earnest, much of the work being done around the time was fueled by my newfound excitement with claude code.</p>
+<p>but i can’t imagine this would have been caught early on regardless, because:</p>
+<p>the assertion calls u32::from, which is the exact call under test. this checks that the function is equal to itself.</p>
+<p>8.8.8.8 reversed is 8.8.8.8. 1.1.1.1 reversed is 1.1.1.1. so even if i had hand-written the expected bytes, the test would have passed in either byte order.</p>
+<p>i think this is also why nobody reported it for so long. i can’t imagine many people are questioning the legitimacy of 1.1.1.1, 8.8.8.8, 9.9.9.9 and even 1.0.0.1 as valid dns addresses. perhaps the happenstance that 10.2.0.1 (which i guess is a bit easier to recognize as not being a palindrome?) led someone to notice this bug.</p>
+<p>(i actually think this bug was noticed because i finally found a downstream project with enough users that could point it out as quick as they did. i have been the unabashed reviewer/author of this entire project’s code and haven’t had much of an opportunity to get a second pair of eyes at any point during its development aside from the occasional soulless parrot (LLMs)).</p>
+<p>anyway, the rewritten test decodes the payload the way networkmanager would, instead of re-running my own conversion, and uses addresses that aren’t symmetric:</p>
+<p>and there’s a second one that pins the literal wire value, so the test doesn’t depend on any conversion i wrote:</p>
+<p>thanks to rockschtar for an issue that was basically a diagnosis.</p>
+<p>write better tests. have someone review your code.</p>
+<p>i guess it was inevitable that i would find myself wanting to make another entry. i thought about writing it around my current career prospects, or marrying my beautiful wife, or talking about how much AI has ruined our lives again.</p>
+<p>i am glad that instead i chose to talk about this silly bug i dealt with a few months ago.</p>
+<p>writing this, i realize that ipv4.dns is deprecated in favor of the string-based dns-data and nmrs still writes the legacy one. perhaps that is the real long-term fix… ↩</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://lists.zx2c4.com/pipermail/wireguard/2026-December/009817.html" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://cachebag.sh/journal/palindrome/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
