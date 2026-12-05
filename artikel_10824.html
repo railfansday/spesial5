@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Automating Contract Signing in Node.js: Webhooks, Verification, and Storing Signed PDFs</title>
+    <title>How to Test WCAG 2.2 in CI: What axe-core Misses</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_10824.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,53 +15,46 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Automating Contract Signing in Node.js: Webhooks, Verification, and Storing Signed PDFs</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-04</p>
+        <h1>How to Test WCAG 2.2 in CI: What axe-core Misses</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-05</p>
         
         <div class="article-body">
-            <img src="https://uploads.sitepoint.com/wp-content/uploads/medium_Icon_Padding_Bg_PNG_1024_9e9a885895.png" alt="Automating Contract Signing in Node.js: Webhooks, Verification, and Storing Signed PDFs" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://uploads.sitepoint.com/wp-content/uploads/medium_How_to_Test_WCAG_2_2_in_CI_What_axe_core_Misses_344b927d5a.png" alt="How to Test WCAG 2.2 in CI: What axe-core Misses" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://uploads.sitepoint.com/wp-content/uploads/medium_Icon_Padding_Bg_PNG_1024_9e9a885895.png" alt="Automating Contract Signing in Node.js: Webhooks, Verification, and Storing Signed PDFs" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://uploads.sitepoint.com/wp-content/uploads/medium_How_to_Test_WCAG_2_2_in_CI_What_axe_core_Misses_344b927d5a.png" alt="How to Test WCAG 2.2 in CI: What axe-core Misses" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
                 <p>Stay up to date with AI tools, model releases, and developer workflows that matter.</p>
-<p>Sending a document for signature is the easy part of an e-signature integration. One POST request and the signer gets an email. The work that actually breaks in production happens afterwards: knowing when the document was signed, trusting the notification that told you so, handling the same notification twice, and getting the final PDF into storage before the download link expires.</p>
-<p>This tutorial builds that whole loop in Node.js with Express. An event in your app (a deal is approved, a client is onboarded, a task moves to "ready to sign") sends a contract from a template. When the signer finishes, a webhook arrives, your server verifies it, and the signed PDF plus its audit trail get saved without anyone touching them.</p>
-<p>The code uses Firma.dev, the e-signature API I work on, because I needed a real API to make the examples runnable. The patterns are not specific to it, though. Signature verification, idempotent handlers, short-lived download URLs, and reconciliation jobs show up in almost every webhook-driven integration, and the same structure applies whether you're receiving events from a payment processor, a CI system, or another signing provider.</p>
-<p>There's a fifth part that tutorials usually skip: a reconciliation job that catches anything the webhooks missed. We'll build that too, because webhooks are a notification mechanism, not a delivery guarantee.</p>
-<p>Before sending anything, wrap the HTTP calls in one place. This is where authentication lives, and it's also where you handle 429 Too Many Requests once instead of in every caller. Most APIs, this one included, return a Retry-After header on a 429, so the client should honour it rather than guessing a backoff.</p>
-<p>The 503 branch matters later. When a document has just been completed, the final PDF and its completion certificate take a moment to generate, and the download endpoint says so with a 503 and a Retry-After instead of handing you a half-built file.</p>
-<p>The trigger depends on your product. It might be a route handler, a queue consumer, or a CRM automation calling into your service. What matters is that the function doing the sending is small and takes plain data:</p>
-<p>Two design choices are worth calling out.</p>
-<p>Use a single create-and-send call when you can. Many signing APIs split this into "create a draft" and "send the draft." That's useful when a human needs to review the document first, but for automation it creates a window where your process can crash between the two calls and leave an orphaned draft. A combined endpoint makes the operation atomic from your side.</p>
-<p>Store the provider's ID on your own record immediately. Webhook payloads reference the signing request, not your deal or customer. Without that mapping you'll end up searching by email address, which falls apart as soon as one client signs two documents.</p>
-<p>Here's the first place integrations quietly go wrong. Webhook signatures are computed over the exact bytes the sender transmitted. If Express parses the body as JSON first, you lose those bytes, and re-serialising the object won't reproduce them (key order, whitespace, and number formatting can all change). Signature checks then fail intermittently, which is the worst kind of failure.</p>
-<p>The fix is to use express.raw() on the webhook route only, so the handler receives a Buffer:</p>
-<p>Most webhook providers sign payloads with HMAC-SHA256 using a shared secret. The details vary, so read your provider's docs for the exact header format, but the scheme here is common: the header looks like t=1731456000,v1=5f2b..., and the signed string is the timestamp, a dot, and the raw body. Stripe uses a very similar format, and the Standard Webhooks spec describes the same idea as a vendor-neutral convention.</p>
-<p>Each line here defends against something specific.</p>
-<p>The OWASP guidance on cryptographic storage covers the other half of this: the secret belongs in an environment variable or secrets manager, never in the repository.</p>
-<p>Every serious webhook system delivers at least once, not exactly once. If your endpoint is slow, returns a 5xx, or the network drops the response, the sender retries. Firma.dev, for example, makes up to three attempts per event (immediately, then after at least five minutes, then after at least an hour) and treats anything other than a 2xx as a failure, including redirects. Other providers retry more aggressively. Either way, your handler will eventually see the same event twice.</p>
-<p>The defence is to record each event's unique ID and skip ones you've seen. In the server above that's alreadyProcessed and markProcessed. For a demo, a Set works:</p>
-<p>In production, use your database and let a unique constraint do the work, so two concurrent deliveries can't both pass the check:</p>
-<p>Also notice the order in the route: respond with 200, then do the work. Many providers time out deliveries after a few seconds (five, in this case). Downloading a PDF and uploading it to object storage can easily take longer than that, and a timeout counts as a failure, which triggers a retry, which triggers duplicate work. Acknowledging fast and processing asynchronously avoids that loop.</p>
-<p>setImmediate is fine for a tutorial, but it has a real weakness: if the process dies after sending the 200 and before finishing the work, the event is acknowledged and lost. In production, push the event onto a durable queue (BullMQ, SQS, a jobs table) before responding. Step 7 covers the safety net for whatever still slips through.</p>
-<p>Now the actual business logic. You'll usually see several event types (sent, viewed, a signer signed, declined, expired, completed). Only one of them means "the document is final":</p>
-<p>Three things in here are easy to get wrong.</p>
-<p>Don't treat "a signer signed" as "the document is done." With multiple signers, each one triggers its own event, and a per-signer "all complete" flag can be true on more than one of them. Key your storage logic off the single completion event.</p>
-<p>Don't persist the download URL. Pre-signed URLs expire (this one carries an expires_at). Saving the link to your database and serving it to users later produces broken links a few minutes or hours later. Download the bytes and store them in storage you control. Swapping the fs.writeFile calls for an S3 PutObject or a Google Drive upload is a drop-in change.</p>
-<p>Store the audit trail, not just the PDF. If a signature is ever disputed, the PDF shows what was signed, and the audit trail shows who signed it, when, and from where (timestamps, IP addresses, the sequence of views and signatures). That evidence is what makes an electronic signature defensible, which brings us to the legal side.</p>
-<p>Retries are finite. Endpoints go down during deploys. Some providers auto-disable a webhook after enough consecutive failures, and events aren't guaranteed to arrive in order. Any one of these can leave a completed document sitting unsaved.</p>
-<p>A small scheduled job closes that gap. Keep a list of signing requests your app considers "pending," and periodically ask the API for their real status:</p>
-<p>Since storeSignedDocument overwrites by ID, running it twice for the same document is harmless. That's the property you want from every step in a webhook pipeline: doing it again shouldn't change the result.</p>
-<p>None of this is legal advice, but a few facts shape how you build.</p>
-<p>In the US, the ESIGN Act and the Uniform Electronic Transactions Act (adopted by 49 states) give electronic signatures the same legal standing as handwritten ones for most commercial documents. ESIGN also has requirements around consumer consent and record retention, which is part of why you store the final PDF yourself rather than relying on a third-party link.</p>
-<p>In the EU, eIDAS defines three levels: simple (SES), advanced (AdES), and qualified (QES). SES and AdES cover most business contracts. QES requires a qualified trust service provider and certificate-based identity, and some documents (certain property transfers and court filings, depending on the country) require it or exclude e-signatures entirely. Check which level your document types need before you pick a provider, since not every API offers every level.</p>
-<p>Across jurisdictions, the evidence that holds up is the same: who signed, how they were identified, when it happened, and proof the document hasn't changed since. That's the audit trail and the completion certificate, which is why Step 6 stores both.</p>
-<p>If you're evaluating providers for a workflow like this, the questions that matter at the integration level are mostly not on the pricing page:</p>
-<p>The send call is one line. The reliability comes from everything around it: keeping the raw body for verification, checking timestamps and comparing in constant time, acknowledging fast and deduplicating by event ID, downloading files before their links expire, and running a reconciliation job for the events that never arrive. Get those right and contract signing becomes something your app does in the background, with no one chasing signatures or copying PDFs between folders.</p>
-<p>For the Firma.dev-specific details used here (event names, header format, rate limits), see the webhooks guide.</p>
+<p>Your accessibility check in CI is green. axe-core ran, zero violations, and the badge in the README looks great. Your site can still fail WCAG 2.2.</p>
+<p>That isn't a bug in axe. WCAG 2.2 became a W3C Recommendation in October 2023. It added nine success criteria and dropped one (4.1.1 Parsing), and most of the new ones can't be judged by reading the DOM. Deque said as much when it shipped the first WCAG 2.2 support in axe-core 4.5: the target-size rule would probably be the only new-criterion rule they added, because the others can't be automated without a lot of false positives.</p>
+<p>So the rest is on you. This article covers the one criterion axe can check and three it can't (focus not obscured, dragging movements, accessible authentication), with Playwright tests you can drop into a project. I ran all of them against a small test page that fails every criterion on purpose, and against a fixed version of the same page. If you want a plain-language rundown of every change first, WCAG 2.2 vs 2.1 goes through them. Here I only care about what you can put in a pipeline.</p>
+<p>Level A and AA are what most contracts and laws point at, so those are the ones that matter first. The AAA criteria are still worth knowing about.</p>
+<p>That's four AA criteria with something you can script, one of which axe already handles. The rest of this article goes through those four.</p>
+<p>The AA rule is smaller than most people expect: a pointer target should be at least 24 by 24 CSS pixels, or sit far enough from its neighbours that a 24px circle centred on it wouldn't overlap another target or that target's own circle. There are exceptions, including inline links in a sentence, and targets whose size the browser controls.</p>
+<p>axe-core has a target-size rule for this. One catch: it isn't part of a default run. In my setup (axe-core 4.14.1 through @axe-core/playwright 4.14.0), a plain analyze() on the broken page reported nothing at all. The rule only showed up once I asked for it:</p>
+<p>On the broken page this lists the three 16px toolbar buttons by selector. On the fixed page, with 32px buttons, it passes. If you've been running axe for years and never seen a target-size result, this is why.</p>
+<p>Some context on how common the problem is. In the scan data behind my last SitePoint article, 34.5% of the 1,025 sites had controls below a stricter 44px threshold. That is a tougher standard than the 24px that AA asks for, so don't read it as "a third of sites fail 2.5.8". Plenty of those would pass. But it does show how many production sites ship tiny controls.</p>
+<p>If you'd like a quick look at one page before wiring anything up, browser tools such as axe DevTools, WAVE, or a WCAG checker will show the same thing.</p>
+<p>axe can't test it, because you have to press Tab and look at where the browser scrolled. Two details caught me out building this:</p>
+<p>The check below samples a grid of points inside the visible part of the focused element and asks the browser what's on top at each one. If none of the points land on the element or its children, it's covered.</p>
+<p>On my broken page it reported nine hits: links hidden behind the footer going forward ("Section 4 link", "Section 10 link", "Section 16 link") and the toolbar buttons and a few links hidden behind the header coming back. The output names the element and the key, which is what you want when you're staring at a failed build.</p>
+<p>The fix is one CSS rule, sized to your sticky elements:</p>
+<p>That tells the browser to leave room when it scrolls a focused element into view. With it in place the same test passes.</p>
+<p>Be aware of what this can't see: a modal that opens over the page, or a chat widget that only appears after a delay, will not show up unless your test opens or waits for them. Adrian Roselli's piece on 2.4.11 and adversarial conformance is worth reading for the awkward cases.</p>
+<p>Anything you can do by dragging needs a way to do it with a single click or tap, unless dragging is essential. Sortable lists, sliders, kanban cards, file reorderers: all of them.</p>
+<p>You can't prove a drag alternative works from a script. But you can catch the obvious mistake, which is a draggable item with no button anywhere near it:</p>
+<p>The limit is real. It only recognises the native draggable attribute. Libraries built on pointer events, such as dnd-kit, don't set it, so this test will walk right past them. If you use one of those, replace the selector with whatever your component renders, or add a test per drag component. Treat it as a tripwire for the common case, not a verdict.</p>
+<p>The fix, in the fixed page, is a pair of "Move up" and "Move down" buttons on each item, each with an accessible name that says which item it moves.</p>
+<p>You can't make someone solve a cognitive test to log in (remember a password, transcribe a code) unless there's an alternative or a mechanism that helps. Password managers count as that mechanism, which means the two ways sites break it are blocking paste and omitting the right autocomplete values.</p>
+<p>This dispatches a synthetic paste event and checks whether anything called preventDefault() on it. It catches the old onpaste="return false" trick, and it catches script-based blockers too. It does not tell you whether your login has a CAPTCHA that needs an alternative, or an emailed one-time code you must retype. Those need a person.</p>
+<p>On a pull request, a plain GitHub Actions job is enough:</p>
+<p>Point PAGE_URL at a running preview, and run the tests against the pages that matter most: sign-in, checkout, anything with a sticky element. Don't try to crawl everything on the first pass. A test that fails for reasons nobody owns gets deleted within a month.</p>
+<p>Four things I haven't tried to automate, and wouldn't:</p>
+<p>Automation will keep the regressions out. It won't tell you the work is finished. A green build and a conformant site are different things, and WCAG 2.2 widened the gap between them.</p>
+<p>The tests and both test pages are small enough to read in one sitting. Copy what's useful, change the selectors, and keep the broken page around: it's a handy way to check that a test fails when it should.</p>
+<p>About the author: [name] builds WCAGsafe, an accessibility scanner. The study data above comes from its scans; the code in this article is independent of it and runs against any page.</p>
 <p>Get the freshest news and resources for developers, designers and digital creators in your inbox each week</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://www.sitepoint.com/automating-contract-signing-in-node-js-webhooks-verification-and-storing-signed-pdfs/?utm_source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.sitepoint.com/how-to-test-wcag-2-2-in-ci-what-axe-core-misses/?utm_source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

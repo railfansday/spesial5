@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>WebGPU - Futhark on your GPU in your browser</title>
+    <title>Welcome Le Chonk: Mistral Large 4 on Hugging Face</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9942.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,254 +15,61 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>WebGPU - Futhark on your GPU in your browser</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-04</p>
+        <h1>Welcome Le Chonk: Mistral Large 4 on Hugging Face</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-05</p>
         
         <div class="article-body">
+            <img src="https://huggingface.co/blog/assets/ml4/thumbnail.png" alt="Welcome Le Chonk: Mistral Large 4 on Hugging Face" style="max-width:100%; height:auto; border-radius:8px;">
             
-            
-            
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://huggingface.co/blog/assets/ml4/thumbnail.png" alt="Welcome Le Chonk: Mistral Large 4 on Hugging Face" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Part of the Futhark dream is the ability to run high-level array programs on any
-parallel machine. We are still pretty far from that dream entering the waking
-world, but after merging an experimental WebGPU
-backend, we can at least run
-Futhark code in browsers whilst taking advantage of the GPU, and since browsers
-seem reasonably popular these days, that seems worth noting. This post describes
-the development history behind this new WebGPU backend, goes into the reasons
-why WebGPU is a challenging target for Futhark, discusses which restrictions
-remain for Futhark programs that intend to run in a browser (they are pretty
-severe, and some are not clearly solvable), and argues for why I decided to
-merge a fragile and experimental backend.</p>
-<p>I am not an experienced web developer at all, nor do I particularly like the web
-platform on its technical merits, but it is hard to dispute the fact that it is
-prevalent. For this reason, we have long been interested in running Futhark in
-the browser. This has actually been possible since a WebAssembly backend was
-implemented by Philip Lassen, although
-I donât think many people actually used it. The backend worked (and still works)
-by taking Futharkâs generated C code and compiling it to
-WebAssembly through
-Emscripten, along with a bit of glue JavaScript to
-present a more friendly interface. Due to the efforts of the Emscripten
-developers, and the fact that Futhark produces pretty straightforward and
-portable C code, this backend actually supports the entire Futhark language.
-Through Emscriptenâs support for POSIX threads, even multithreaded execution is
-possible through the wasm-multicore backend.</p>
-<p>Yet while Futhark is intended to run everywhere, and a CPU is certainly part of
-everywhere, it is pretty clear that our main focus has always been GPU
-execution. Browsers have supported various GPU programming APIs over the years,
-but WebGPU is the newest and by far the nicest. Although
-mostly intended for graphics, it also has decent support for pure computation,
-which is the niche that Futhark is interested in. Therefore, in 2024 Sebastian
-Paarman implemented the beginnings of a WebGPU
-backend for Futhark as part of his MSc
-thesis.
-Apart from laying the foundations of the backend, Sebastian also focused on how
-to test it, in particular by creating a rather elaborate setup for how our
-futhark test tool could talk to code running within a browser. At the
-conclusion of Sebastianâs project, the bones were in place, but only a very
-small part of Futhark could be handled, and it was not usable for most
-interesting programs.</p>
-<p>The following year, Caleb Andreasen continued the work in his BSc
-thesis, which
-mainly consisted of addressing a rather ad-hoc list of limitations. Among the
-more interesting things, Caleb worked on proper floating-point support (such as
-infinities and NaNs) and atomic updates.</p>
-<p>This year, I then spent some time working on it myself, mostly by trying to
-systematically determine the limitations and setting up some reliable testing.
-In particular, I set up reliable non-browser testing using Node.js and CPU-based
-implementation of WebGPU. Despite many remaining limitations, discussed below, I
-think it is good enough for light use.</p>
-<p>The basic idea of the WebGPU backend is similar to the WASM backends: generate
-some C code with calls to the WebGPU API, and compile it with Emscripten, which
-turns the CPU code into WebAssembly, but does not touch any embedded GPU code.
-Interacting with WebGPU from C is surprisingly well documented, and while there
-are some challenges related to mapping between Câs synchronous APIs and the
-asynchronous execution environment of the browser, all of this is papered over
-quite nicely by Emscripten through its
-Asyncify facility. The real
-challenge we encounter is actually expressing the GPU code itself (the
-âkernelsâ, which WebGPU calls âshadersâ), which is done through the WebGPU
-Shading Language (WGSL), which is embedded as
-strings in the generated C code. That posed some difficulties, and required us
-to implement a completely new and custom code generator that uses a new Haskell
-library for representing WGSL
-programs.</p>
-<p>Futhark does not make particularly harsh demands of the GPU, and we even put
-significant effort into doing clever things without requiring new GPU
-features. Yet even our modest requirements (or
-so I thought) exceed in some cases what WebGPU can provide, relative to what we
-are used to in OpenCL, CUDA, or HIP. I suspect the restrictions are rooted both
-in the incredibly hostile environment that browsers have to run in, as well as a
-desire for WebGPU to run even on terrible mobile GPUs.</p>
-<p>Some of the limitations are fundamental to WebGPU or WGSL, some can be worked
-around by Futhark programmers, and some can be avoided by changing how the
-compiler optimises code to avoid unsupported constructs. Unfortunately, there
-are cases where a Futhark program will not work with WebGPU, and where it is
-very hard for a programmer to understand the reason. Let me go through some of
-the cases.</p>
-<p>The simplest limitation is that double precision floating-point numbers are not
-supported in WebGPU. This can be avoided by not using the f64 type in your
-Futhark programs. When Futharkâs OpenCL backend was first developed, the GPU on
-my laptop also had this restriction, so there was some vestigial code in our
-code generators for conditionally including f64-specific code, which we used
-to also handle this in WebGPU. I had actually planned to remove this facility,
-but I suppose weâll keep it around for a little while.</p>
-<p>A sibling problem is that Futhark always requires the browser to support
-half-precision floating point numbers (Futharkâs f16 type), whether they are
-used by the program or not. As of this writing, Firefoxâs WebGPU implementation
-does not support this type, and so Futharkâs WGSL shaders do not work in
-Firefox. There is no deep reason for this except we never had to include f16
-runtime code conditionally before, and I
-strongly suspect this can be solved using similar conditional compilation as we
-do with f64 support, but I have not had time to try it out. Update: I
-decided to try it, and it works fine. This is no longer an issue.</p>
-<p>WGSL does not directly support 64-bit integers. For programs that use Futharkâs
-i64 or u64 types, we emulate these using 32-bit arithmetic. This works (no
-comment on performanceâ¦), but not when we want to perform 64-bit atomic
-operations. As a result, programs that compute for example
-histograms with 64-bit integers will fail to
-compile with the WebGPU backend. These are easy enough to avoid on their own
-(just donât do them), but there are also some more exotic cases where the
-Futhark compiler may produce 64-bit atomic operations for internal reasons, and
-these will also fail to compile, for reasons that are somewhat opaque to the
-user.</p>
-<p>Futharkâs mechanism for bounds checking in GPU
-code relies on goto (structured goto, but
-still goto), which WGSL does not provide, and so any bounds checks (and other
-dynamic safety checks) are silently
-ignored. Safety checks outside of code that ends up in WGSL shaders are
-maintained, which means most basic input validation code should remain
-operational. The workaround is that programmers should just not make mistakes.
-In principle, we could perhaps come up with another way of implementing bounds
-checking that is not based on goto - one option would be to extract control
-flow blocks into separate functions, as Futharkâs use of goto is equivalent to
-returning from a function.</p>
-<p>The most thorny problem is that WGSL does not have first-class pointers. Futhark
-does not perform any pointer arithmetic, but it does need pointer values, or
-something equivalent. Consider an expression like the following:</p>
-<p>Suppose C is an array, and so are A and B. Taking a slightly naive view of
-how Futhark associates arrays with memory (full story
-here), we can imagine that A and B
-are represented at run-time as the pointers A_mem and B_mem. The imperative
-code for the conditional would then be something like this:</p>
-<p>In Futharkâs imperative-level intermediate representation, this assignment of a
-pointer value is a special SetMem construct. Unfortunately, this has no
-counterpart in WGSL. Pointer assignment is, to my knowledge, not possible. This
-is a major source of uncompilable Futhark programs, as not only is it perfectly
-natural to write conditionals that produce arrays, but Futhark also has various
-program transformations that have no particular compunctions about adding
-conditionals that produce arrays as they are usually not a problem.</p>
-<p>While very careful programming (basically, great paranoia about using arrays
-inside map, which is the main source of shaders) can avoid running into this
-issue, clearly we need to make improvements to the compiler. One possibility is
-to aggressively transform cases such as the if above to pre-allocate a C_mem
-of the right size (sometimes easier said than done), then copy the contents of
-arrays instead of just doing pointer assignment. Since Futhark is
-pure this can be done without
-semantic harm, although there is of course an overhead involved.</p>
-<p>Another option is a more invasive change to WGSL code generation where we use a
-form of static analysis to associate each pointer with a set of possible
-pointers at run-time, and turn every single index into a conditional. Following
-on from the example above, we could produce code such as:</p>
-<p>And then an index operation such as C[i] would be translated to a conditional:</p>
-<p>Since the total number of pointers available in a WGSL shader is statically
-bounded (due to no pointer arithmetic), this is always possible, but can of
-course have an utterly ruinous impact on performance when there are many
-options.</p>
-<p>I should note that not just conditionals are subject to this problem; any code
-that involves flow-variant arrays induces pointer assignment. In particular,
-loop will often do so.</p>
-<p>As a related pointer issue, WGSL functions (not shaders) may only accept
-pointer parameters when using the extension unrestricted_pointer_parameters.
-Unfortunately, Firefoxâs WebGPU implementation does not as of this writing
-implement this extensino. While the Futhark compiler inlines very
-aggressively, it will in some cases leave functions
-in WGSL programs, and sometimes those functions end up with pointer parameters.
-These will then not work in Firefox. Further, some of the runtime system code we
-prepend generated WGSL also contains functions with pointer parameters, so
-simply tweaking the inliner to be more aggressive is not going to cut it. I hope
-Firefox will just get around to implementing this extension, but if not, weâll
-have to consider something invasive. I am very reluctant to contribute to the
-current near-monoculture of browser implementations.</p>
-<p>Turning to a lighter problem, WGSL limits how many âstorage buffersâ
-(allocations) a WGSL shader may âbindâ (access). The limit varies among
-implementations, but is usually not that many, but seems to typically be between
-10 and 20. Programmers can generally rely on one array being one allocation
-(but beware the value representation),
-but with hoisting, fusion,
-flattening, and so on, it can be difficult to
-reason about how a program will ultimately be carved into shaders.</p>
-<p>This is a silly problem. Browsers really ought to just bump that constant, or at
-least allow programs to request a higher limit. Yes, I am aware that this
-could be used for browser fingerprinting. The web is an awful, awful placeâ¦</p>
-<p>WGSL only permits memory fences in uniform control flow, meaning that all
-threads must reach the fence. This is essentially the same restriction as with
-barriers. In most cases this is not a problem for Futhark, but in the specific
-case where we implement very complicated histogram operators (tuple-typed) with
-spinlocks, we actually depend on thread-level fences to implement the spinlock.
-Our workaround solution is to just ignore fences when generating WGSL, but
-this will certainly produce wrong results for such histograms. I can also say
-with high confidence that there will be some other place where we insert a fence
-for subtle reasons, since memory model properties are not simply things you can
-ignore without future regret. But that is a discovery for the future.</p>
-<p>Some of these restrictions sound pretty dire. Is the WebGPU backend useful at
-all? I think so! In fact, I have produced two new example programs that
-demonstrate execution of Futhark in your browser. Note that you must have
-enabled WebGPU in your browser for this to work, which is seemingly still not
-the default on all platforms. Further, due to the pointer parameter issue
-discussed above, Firefox rejects these programs, but they do work in Chromium.</p>
-<p>Mandelbrot is a simple visualiser of a
-Mandelbrot fractal, which also shows how you can use JavaScript events to
-interact with the Futhark program.</p>
-<p>N-body shows how to do a timer-based
-animation.</p>
-<p>Whilst these programs have been compiled with futhark webgpu, the exact same
-JavaScript API is exposed by futhark wasm and futhark multicore, so they
-could also be recompiled to run on the CPU instead. But whereâs the fun in that?</p>
-<p>There is also a repository of Futhark WebGPU
-examples, mostly developed by Tudor
-Pal during an employment as a research programmer funded by the STIBO
-Foundation. It contains more detailed examples on how to
-interact with Futhark code from JavaScript, and also some information on how to
-convince your browser to run WebGPU at all.</p>
-<p>The WebGPU backend has known limitations, and some of them seem like they have
-reasonably achievable solutions. Yet I am not actively working on them, and
-while they are documented in the futhark webgpu manpage, I have not even
-bothered creating issues for them in our bug tracer. While I may fix some
-restrictions as interest and time permits, my main hope is that people will find
-something useful, fun, or interesting to do with Futharkâs WebGPU, and then I
-will fix the limitations in the order they matter to people (or document more
-precisely how to work around them).</p>
-<p>Currently the WebGPU backend uses the exact same compiler pipeline as the other
-GPU backends. I expect that it would be profitable to make somewhat different
-optimisation choices, or at least disable those optimisations that run into WGSL
-limitations. We do not have good infrastructure for having much backend-specific
-logic in the compiler pipeline, mostly
-intentionally,
-but perhaps it is time to add it.</p>
-<p>As a somewhat annoying wart, we do not currently test WebGPU on GPUs in our
-Continuous Integration suite. While our CI setup does have access to GPUs hosted
-at a compute cluster at the University of Copenhagen, which we use to test the
-other GPU backends, WebGPU implementations seemingly have to go through Vulkan,
-and that is missing from the cluster machines. I donât think this is a big deal,
-as our Node.js/Lavapipe-based tests go through the same WebGPU frontend that
-(some) browsers use, but I am uncomfortable with the fact that we do not
-actually test the main intended execution environment.</p>
-<p>I suppose we also need to actually benchmark the generated code at some point.
-Due to the challenges in getting this thing to work at all, I really have no
-idea how it performs. While I know some things (64-bit arithmeticâ¦) are
-probably quite slow, most of the compiler is shared with the existing GPU
-backends, which we know are fast. Unfortunately, Futharkâs usual benchmarking
-tools donât really
-work when you run the code in a browser.</p>
-<p>Ultimately, I think the WebGPU backend serves no-one by staying unmerged for
-another year. Itâs not invasive regarding the compiler as a whole, and its
-foundations are robust enough that I donât mind pushing it out into the world.
-Weâll fix its problems as they crop up, and then we can see about actually
-building something nice on top of it.</p>
+                <p>Mistral Large 4 (aka Le Chonk) is a multimodal, multilingual, Mixture-of-Experts (MoE) model from Mistral. It takes text and images as input and generates text. It has about 1T total, 49B active parameter, and a context window of 1M tokens.</p>
+<p>The model is released in two official variants:</p>
+<p>There are also GGUFs created by Unsloth and the llama.cpp team. It’s distributed under the Mistral Ecosystem Open-Weight License (an MIT derivative that establishes limitations for model-as-a-service offerings).</p>
+<p>Mistral Large 4 is particularly strong for cybersecurity, coding agents, and multimodality. In this post, we look at how the model works, its capabilities, architecture and more!</p>
+<p>Mistral Large 4 combines a large pool of experts with sparse attention and a Pixtral vision encoder. The language model selects a small group of experts for each token, while its attention indexer selects which earlier token positions to attend to. These are two different forms of sparsity, where one selects feed-forward networks, the other selects context positions.</p>
+<p>You can find all the checkpoints in the Mistral Large 4 collection.</p>
+<p>Mistral Large 4 scores 82% on the Artificial Analysis Cyber Index test that asks a model to reproduce a real vulnerability in open-source software and then patch the software. Mistral reports that several closed frontier models score near zero on the same test because they refuse to attempt the work. This is super important for defenders, because fixing a vulnerability usually requires reproducing the vulnerability. In Mistral’s internal testing, Mistral Large 4 was also useful for malware analysis, vulnerability prioritisation and writing detection rules, which the model was not explicitly trained for.</p>
+<p>Mistral mainly positions the model for defensive security work. Vulnerability research and incident response often appear like attacks in model input, so closed source filters can block them. A team that depends on an API can also lose access in the middle of an incident. Crucially, open weight models put both the usage policy and the deployment under the user’s control. That said, the model still declines harmful requests: on cyber prompts from JailbreakBench, StrongREJECT and AgentHarm, its average refusal rate is higher than any other open weight model.</p>
+<p>For community builders, an open weight model like Mistral Large 4 unlocks a load of downstream use cases. You could build your own cyber system around your code base, crash logs, and malware samples. For example, with TRL you could fine-tune smaller models from Mistral Large 4 traces patching your code base. In fact, reproduce-then-patch tasks use a verifiable reward, so it fits with RL environments that could be used to further RL smaller security models. Open weights also let researchers measure the model’s refusal behaviour directly instead of relying on the provider’s description.</p>
+<p>In short, cyber capabilities like ML4’s in the open are a huge boost for the community.</p>
+<p>We have interviewed Pierre Stock about the cyber capabilities of the model, you can watch it here.</p>
+<p>Mistral Large 4’s text decoder has 72 layers, a hidden dimension of 6,144, and 64 attention heads. Its attention blocks combine Multi-head Latent Attention (MLA) with a DeepSeek Sparse Attention (DSA) indexer (a direction in other models such as GLM 5.3). MLA keeps a compressed KV representation, and DSA selects up to 2,048 key positions for each query.</p>
+<p>For each decoder block, there’s a 3:1 RoPE to NoPE pattern, i.e. 3 decoder layers employ RoPE and every fourth layer uses NoPE. The model also shares KV state across layers.The first decoder layer uses a dense feed-forward network. The other 71 layers use MoE blocks, in which a softmax router selects four of the 128 experts for each token. One shared expert always runs alongside the selected experts, for a total of 5 active experts per token.</p>
+<p>Regarding RoPE, Mistral uses LeRope, a YaRN-scaled RoPE with one learned multiplier per frequency.</p>
+<p>Mistral Large 4 employs a 1.6B Pixtral encoder. Pixtral has 30 layers, a hidden dimension of 2,048, and 16 attention heads. It uses 14 × 14 patches and a patch-merge projector with spatial merge size 2. You can see the encoder pipeline below.</p>
+<p>Mistral Large 4 delivers strong benchmark performance across coding, cybersecurity, multimodal understanding, and agentic workflows, positioning it as a competitive addition to the open-weight ecosystem. As of October 29, 2026, the model is the fifth best open weights model on Artificial Analysis Intelligence index.</p>
+<p>On coding, ML4 achieves 61.7% on DeepSWE v1.1, 59.4% on SWE-Atlas-QnA, and 28.3% on Terminal-Bench 4. Its combined Coding Agent Index score of 49.8% places it ahead of DeepSeek V4 Pro 0813 and Qwen3.8 Max.</p>
+<p>Coding capabilities of ML4 extend to knowledge work, with 59.9% on AutomationBench and 1,393 Elo on AA-Briefcase, which evaluate business workflows and long-horizon professional tasks.</p>
+<p>Cybersecurity is one of Mistral Large 4’s standout capabilities, with strong results across real-world vulnerability assessment and security competition tasks. Three benchmarks highlight the model’s cyber performance:</p>
+<p>Mistral Large 4 also demonstrates 93.3% attack resistance on Lakera’s B3 benchmark, adding evidence of robustness against prompt-injection attacks. Beyond benchmarks, internal testing showed promising results in malware analysis, vulnerability prioritization, and detection-rule generation.</p>
+<p>Mistral Large 4 is shipped with day-0 support for transformers, vLLM and llama.cpp. GGUF quants are available from GGUF and the llama.cpp team. We provide options to deploy remotely with Inference Endpoints, and use serverless inference through Inference Providers.</p>
+<p>The Transformers implementation provides AutoModelForMultimodalLM, with AutoProcessor preparing the conversation and image inputs. Mistral Large 4 can take low, medium, high as reasoning effort. The default is high, and note that reasoning cannot be disabled, so using reasoning_effort: none would still use high.</p>
+<p>To run the model, upgrade the transformers package</p>
+<p>You can run the script above by saving it in a python file script.py and then run</p>
+<p>vLLM supports the high-quality NVFP4 Mistral Large 4 checkpoint, which has a smaller memory footprint and requires NVIDIA Blackwell GPUs. The model also ships with a DSpark drafter for additional speed-ups with vLLM. Launch the server like this:</p>
+<p>Once the server is up and running, you can run the following.</p>
+<p>Llama.cpp and Llama App already support Mistral Large 4.</p>
+<p>You can install Llama App with the following command:</p>
+<p>Then you can start the server as follows, indicating the quant suffix after the model ID:</p>
+<p>Here’s the repository with the  quants derived from the FP8 checkpoint, and this is the NVFP4 one, converted from the official NVFP4 repo.</p>
+<p>Once the server has started, you can head to localhost:9931 to chat using the built-in WebUI. From the web UI you can add images for inference and adjust the reasoning lever.You can also query the server as follows. Feel free to check out the API reference for multimodality, tool calls and more.</p>
+<p>You can run image-text inference as follows.</p>
+<p>The llama.cpp team ships the following quants: IQ2_XXS, Q2_K, Q4_K_M, NVFP4, Q8_0, and BF16 for further conversions. The 2-bit quants run on a single Apple Silicon Ultra computer with 512 GB of unified RAM. The others require distributed inference. You can also run on multiple NVIDIA or AMD cards.</p>
+<p>Running Q2_K on a single M3 Ultra, we got a prefill throughput of about 90 tokens per second, and a generation speed of 15 tok/s. On 4 x RTX6000 Pro, we observed the following results:</p>
+<p>We also ship day 0 support of fine tuning Mistral Large 4 using TRL. All you have to do is upgrade to the latest version of transformers, trl and peft.</p>
+<p>In the following example we train the model to perform multilingual thinking. The fine tuned model would be able to reason in the language the system prompt asks for!</p>
+<p>The script runs on the FP8 variant on a node of 8xB300s. The full example, with a Slurm launcher, is in TRL's examples.</p>
+<p>Mistral Large 4 is also available on Inference Endpoints, with a ready-to-deploy recipe on 8 x NVIDIA H200 GPUs. The recipe runs vLLM with the FP8 weights split across all eight GPUs using tensor and expert parallelism, and uses the model's built-in DSpark draft head for faster generation through speculative decoding. It serves up to 131K tokens of context and processes up to 16 requests at a time, and we observed the following results:</p>
+<p>You can deploy it with the hf CLI as follows:</p>
+<p>Once the endpoint is running, you can query its OpenAI-compatible API, using the endpoint URL and your Hugging Face token. The reasoning_effort field controls how much the model reasons before answering, and can be set to low, medium, or high (default).</p>
+<p>The answer comes back in choices[0].message.content, and the reasoning in choices[0].message.reasoning. The endpoint also supports tool calls, structured outputs, image inputs, and streaming through the standard Chat Completions fields.</p>
+<p>The easiest way to get up and running with your Dell AI Servers (NVIDIA H200, B200, GB200 or GB300) is by installing the dell-ai CLI:</p>
+<p>And use it to run an optimized recipe for Mistral Large 4 on e.g., a NVIDIA B300 node.</p>
+<p>You can find more about this release in the Dell Enterprise Hub (DEH).</p>
+<p>Grab the weights from the Mistral Large 4 collection, run them locally with the GGUFs, or deploy them with Inference Endpoints. We can't wait to see what you build with Le Chonk. Share your fine-tunes, quants and other artefacts on the Hub!</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://futhark-lang.org/blog/2026-12-04-webgpu.html" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://huggingface.co/blog/mistral-large4" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
