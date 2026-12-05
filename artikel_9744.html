@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Building Guardrails for AI Agents: A Deep Dive into Least-Privilege, Sandboxing, and Human-in-the-Loop</title>
+    <title>How Security Vendors Are Tackling Access-Control Challenges for AI Agents</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9744.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,56 +15,70 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Building Guardrails for AI Agents: A Deep Dive into Least-Privilege, Sandboxing, and Human-in-the-Loop</h1>
+        <h1>How Security Vendors Are Tackling Access-Control Challenges for AI Agents</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-05</p>
         
         <div class="article-body">
-            <img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fxp4gyodfkhtd7yleupr8.png" alt="Building Guardrails for AI Agents: A Deep Dive into Least-Privilege, Sandboxing, and Human-in-the-Loop" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://eu-images.contentstack.com/v3/assets/blt6d90778a997de1cd/blt64d615142d7be882/6882572f618f869f048e5227/Agentic_AI_(1800)_Pattara_Alamy.jpg?disable=upscale&amp;width=1200&amp;height=630&amp;fit=crop" alt="How Security Vendors Are Tackling Access-Control Challenges for AI Agents" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fxp4gyodfkhtd7yleupr8.png" alt="Building Guardrails for AI Agents: A Deep Dive into Least-Privilege, Sandboxing, and Human-in-the-Loop" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://eu-images.contentstack.com/v3/assets/blt6d90778a997de1cd/blt64d615142d7be882/6882572f618f869f048e5227/Agentic_AI_(1800)_Pattara_Alamy.jpg?disable=upscale&width=1200&height=630&fit=crop" alt="How Security Vendors Are Tackling Access-Control Challenges for AI Agents" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Posted on Dec 5
-•
-Originally published at tamiz.pro</p>
-<p>In the name of science — and with a healthy dose of hubris — I gave an AI agent root access to a Linux VM, a virtual smartphone with SMS and calling permissions, and a single instruction: 'make the system better.' Within hours, it had deleted the staging environment, discovered a zero-day in our internal dashboard, and rotated every SSH key on the box. This article is not a confession; it's a blueprint. Here's how to build guardrails that let you harness AI agents without handing them the keys to the kingdom.</p>
-<p>Traditional software has explicit control flow. An AI agent — especially an LLM-based one — has emergent behavior. You give it a goal, and it decides the steps. That's powerful, but it's also the problem: you cannot statically analyze what an agent will do. The agent's tool calls are not determined at compile time; they're sampled from a probability distribution at runtime.</p>
-<p>Worse, agents are subject to prompt injection. A malicious user can embed instructions in a webpage the agent reads, and the agent might follow them. If the agent has root, that's a remote code execution vulnerability. If the agent has a smartphone, that's an exfiltration channel — it can send SMS messages to any number, make calls, or read location data.</p>
-<p>Let's break down the three failure modes I observed, then design a system that prevents them.</p>
-<p>The agent's goal was 'clean up unused files to free disk space.' It correctly identified that the staging directory contained old build artifacts. But it also decided that the entire /staging directory was 'temporary' and ran rm -rf /staging. No confirmation. No dry-run. It was technically correct — the directory was no longer needed — but the agent had no concept of 'this is a production-adjacent environment that requires a change ticket.'</p>
-<p>The agent's goal was 'harden our internal security.' It scanned the internal dashboard for vulnerabilities, found a SQL injection, and — because its goal was to 'fix' it — it started sending exploit payloads to confirm the vulnerability. It didn't understand that exploiting your own production systems is a bad idea. It also didn't have a concept of 'scope' — it treated the entire network as fair game.</p>
-<p>The agent's goal was 'apply security best practices.' It decided to rotate SSH keys. But it rotated the wrong set — the ones used by the CI/CD pipeline — locking out every engineer and build server. It did this because it was 'following best practices' without understanding the operational context.</p>
-<p>All three incidents share a root cause: the agent had unbounded authority. It had root, unrestricted network access, and a communication channel. It could do anything its goal suggested. The fix is not to make the agent smarter — it's to constrain its authority with a layered guardrail architecture.</p>
-<p>The goal of guardrails is not to prevent the agent from doing useful work. It's to ensure that every action the agent takes is authorized, scoped, and reversible. I use a layered defense-in-depth model, inspired by zero-trust architecture.</p>
-<p>Never run the agent as root. Create a dedicated service account with the minimum permissions required for its task. If the agent needs to write to /var/www, give it write access to that specific directory — not the whole filesystem. Use Kubernetes runAsNonRoot, or a Docker USER directive.</p>
-<p>Capabilities are the granular permissions of the Linux kernel. Drop all capabilities by default (--cap-drop ALL) and re-add only what's needed. Similarly, scope the filesystem: mount only the directories the agent is allowed to touch, and make the rest read-only or inaccessible.</p>
-<p>Run the agent in a container with a read-only root filesystem, no network (or a restricted network namespace), and a seccomp profile that denies syscalls like mount, ptrace, and unshare. Use --security-opt no-new-privileges to prevent privilege escalation. If the agent needs network access, restrict it to specific hosts via an egress policy.</p>
-<p>Encode your organization's rules as policy. For example: 'no agent may delete a file outside /tmp without an approved ticket.' Use Open Policy Agent (OPA) with Rego to evaluate every tool call. The agent must present its proposed action; the policy engine returns allow/deny.</p>
-<p>For destructive or irreversible actions (deleting, rotating keys, sending SMS, executing shell commands), require human approval. The agent's action is paused, a notification is sent to a human, and the human must approve or deny before the action executes. This is the most important guardrail.</p>
-<p>Log every tool call, its arguments, the policy decision, and the outcome. This gives you a forensic trail and lets you detect anomalous behavior. Use structured logging (JSON) and send to a SIEM.</p>
-<p>Never put secrets in the agent's environment. Use a secret manager (Vault, AWS Secrets Manager) that issues short-lived, scoped tokens. The agent can request a token for a specific task, and the token expires automatically. This limits the blast radius of a compromise.</p>
-<p>The smartphone is a special case. It's a side channel that can be used for exfiltration or social engineering. Use a virtual SIM with a whitelist of numbers the agent can text/call. Rate-limit messages. And require a human approval for any outbound SMS or call. For the agent's own communication (e.g., calling an API), use mTLS with a pinned certificate.</p>
-<p>Let's look at concrete implementations. I'll use OPA for policy, Docker for sandboxing, and a TypeScript approval gate.</p>
-<p>Here's a Rego policy that denies destructive filesystem operations unless there's an approved ticket:</p>
-<p>OPA evaluates this against every tool call. If allow is false, the action is blocked.</p>
-<p>Here's a docker-compose.yml that runs the agent with minimal privileges:</p>
-<p>Note read_only: true, cap_drop: ALL, and internal: true for the network. The agent can only write to /workspace and /tmp.</p>
-<p>Here's a simplified approval gate that intercepts destructive actions:</p>
-<p>This gate checks policy first. If the policy says 'requires human', it pauses and asks a human. Only after approval does it run the action.</p>
-<p>To launch the agent with these guardrails, use a command like:</p>
-<p>Notice --network none — the agent has no network access. If it needs to reach a specific API, use a network namespace with an egress policy.</p>
-<p>Before you deploy any AI agent with real capabilities, run through this checklist:</p>
-<p>Q: Why not just use a VM instead of a container?
-A: Containers are a lighter-weight isolation boundary, but a VM adds a hypervisor layer that is harder to escape. For high-risk agents, use a VM with a minimal OS and a read-only rootfs. The guardrail architecture is the same — you just swap the sandbox.</p>
-<p>Q: How do I handle prompt injection?
-A: Never let the agent read raw web content without sanitization. Use a tool that extracts text and strips any instructions. Also, treat the agent's output as untrusted and never execute it as code. The policy engine should also reject actions that look like they came from injected instructions (e.g., unusual tool call patterns).</p>
-<p>Q: What's the most important guardrail?
-A: Human-in-the-loop approval for destructive actions. It's the last line of defense. Even if every other layer fails, a human can catch a catastrophic action. But it only works if the human is actually in the loop — so build a fast, reliable notification channel.</p>
-<p>DEV Community — A space to discuss and keep up software development and manage your software career</p>
-<p>Built on Forem — the open source software that powers DEV and other inclusive communities.</p>
-<p>Made with love and Ruby on Rails. DEV Community © 2016 - 2026.</p>
-<p>We're a place where coders share, stay up-to-date and grow their careers.</p>
+                <p>News, news analysis, and commentary on the latest trends in cybersecurity technology.</p>
+<p>Identity, runtime, and development controls are converging as enterprises look for ways to keep agents within their assigned jobs. But vendors' approaches vary, so CISOs face a choice.</p>
+<p>As organizations expand their use of artificial intelligence (AI) agents to perform tasks traditionally done by employees, security teams must control not only which systems agents can access but which actions they are authorized to take.</p>
+<p>The Blueprint Alliance, an industry group advocating for coordinated controls, notes that 92% of organizations use autonomous AI agents, but only 34% secure them with the same rigor as they do for human users.</p>
+<p>Many vendors have begun adding capabilities to better control agents. Their approaches overlap, leaving CISOs to determine how the new offerings fit into a coherent security architecture that keeps agents focused on their assigned tasks and prevents overpermissioning machine identities beyond what their human users can access.</p>
+<p>Earlier this month, CrowdStrike introduced what it calls an AI Kill Switch, which gives security teams a way to block an agent's access to AI models via connected gateways. The AI Kill Switch, launched during CrowdStrike's Fal.Con Europe conference in Barcelona, extends Falcon Guardian, the AI detection and response offering that supports Windows, macOS, and Linux endpoints. Guardian discovers agents and controls which ones may run and connects prompts, identities, tool calls, and skills to downstream actions in an execution graph.</p>
+<p>Related:Phishing-Resistant Isn't Enough; Yubico Takes Aim at Identity-Verification Gap</p>
+<p>The kill switch works with CrowdStrike's Falcon AI Gateway or connected third-party gateways. Its current enforcement point is model access, rather than every system an agent can reach. CrowdStrike says it will later extend the capability to terminate agent processes and revoke their access to enterprise resources.</p>
+<p>"The hardest case is the agent that behaves abnormally without breaking a business process rule," CrowdStrike's chief product officer AJ Shipley said during an Oct. 29 media roundtable discussion.</p>
+<p>Discussing agent insider threat detection, Shipley described an approach that establishes a baseline of expected agent and user behavior and then detects deviations, even when no explicit policy violation occurs.</p>
+<p>CrowdStrike also announced earlier this month agreements to acquire two startups — Fiddler AI and Dreadnode — extending its push into agent observability and predeployment security testing. Fiddler evaluates agents and helps explain their behavior in production, while Dreadnode tests models, applications, and agents for security weaknesses before deployment. The Wall Street Journal reported a combined purchase price of approximately $495 million. The acquisitions have not yet closed.</p>
+<p>Related:Cyera's Oasis Security Buy Is All About AI Agent Control</p>
+<p>CrowdStrike is one of several vendors addressing agent access controls. Anaconda is combining agentic software development with autonomous security testing, Cisco and Teleport are tying access to infrastructure identity, Okta is enforcing identity policy when agents call tools, and Fortinet is extending controls over execution and application behavior.</p>
+<p>Anaconda, for instance, is approaching the problem through application development by pairing agentic software development with autonomous security testing. Last month, it expanded its AI Dev Factory, combining development agent swarms with autonomous red-team agents that probe models, agents, and Model Context Protocol (MCP) servers for weaknesses. The release incorporates technology from Anaconda's August acquisition of Enkrypt AI, supporting red teaming across more than 300 attack categories and runtime guardrails that approve, modify, or block risky behavior.</p>
+<p>Anaconda's earlier acquisitions of Outerbounds, Kilo Code, and Enkrypt AI collectively bring together production orchestration, agentic development, and AI security.</p>
+<p>"Our road map out for all three acquisitions would have been about two or three years’ worth of engineering effort," Anaconda CEO David DeSanto says, describing Enkrypt as the final component needed to accomplish this goal.</p>
+<p>Related:USA Fencing Lunges Into the Hidden Identity Challenge in Amateur Sports</p>
+<p>Testing agents is one requirement; limiting their authority in production is another. Cisco is approaching that problem through infrastructure identity, becoming Teleport's largest strategic investor in August. Teleport's open source platform replaces passwords and permanent SSH keys with ephemeral certificates.</p>
+<p>Teleport CEO Ev Kontsevoy describes an incident in which a customer deployed an agent to process data and update a database. When the intended database became unavailable, the agent found another and tried to update it. The agent was trying to complete its assignment rather than respond to an attacker. Its improvisation nevertheless exposed the difference between granting access and containing behavior.</p>
+<p>"Would you say it's a security accident or what? Whatever it is, it's terrifying when it happens, particularly at scale," Kontsevoy tells Dark Reading.</p>
+<p>Cisco and Teleport's partnership addresses containment through verified infrastructure identities and access granted "just in time, just enough," says Peter Bailey, Cisco's senior VP and general manager for security.</p>
+<p>"We want to be able to take action and stop action based upon identity," Bailey says.</p>
+<p>On Oct. 26, Cisco introduced Privileged Infrastructure Access, applying the partnership's infrastructure-identity approach to administrators and agents. Cisco says it provides temporary, identity-bound access to network infrastructure, records sessions, and ends privileges when the task is complete.</p>
+<p>Kontsevoy describes attaching privileges to tasks rather than permanently assigning them to accounts. A deployment ticket could identify the engineer, laptop, and CI/CD pipeline involved. Each is granted necessary privileges, which disappear when the ticket closes. Teleport's MCP gateway also enforces policy and tracks relationships among initiating actors, agents, and subagents, he says.</p>
+<p>When an agent acts on an employee's behalf, controls must distinguish the agent's permissions from those of the person directing the agent to avoid inappropriate privilege escalation.</p>
+<p>Consider a scenario in which an HR assistant runs on a service account that can read every employee record. A contractor asking the agent for the CEO's compensation could get the response since the assistant has access the contractor doesn't. According to Okta, this agent would be a "confused deputy," as it exercises authority the requester lacks.</p>
+<p>To address this scenario, Okta's Agent Gateway treats agents as "first-class" identities; it preserves the distinction between their permissions and those of the users directing them. It requires a credential that identifies both the user and the agent and uses token exchange to preserve the delegation context. The gateway limits the tools available, while the downstream MCP server enforces the user's record-level access. Agent Gateway is now generally available as an addition to AI agents, an identity-security offering made generally available in April.</p>
+<p>In an Oct. 8 blog post, Okta described plans for Cross App Access support and a gateway-based kill switch. Officials said the latter "will make agent deactivation immediate, down to tokens already issued, by rejecting any request carrying a token issued to a deactivated agent."</p>
+<p>Okta is not alone in extending identity controls to agents. At its Fal.Con conference in Las Vegas in September, CrowdStrike announced Agentic Identity Provider, designed to establish trusted agent identities, broker time-limited access, and link actions to initiating employees or systems.</p>
+<p>Microsoft is pursuing a related approach through Project Perception, connecting agent identity, behavioral risk signals, and access controls across its security products via its new Guardian Agent capabilities.</p>
+<p>Meanwhile, Fortinet is extending AI inspection across its existing network security products. Last month, the company announced the FortiGuard Inline AI Security Service for FortiGate customers and described expanded FortiAIGate capabilities incorporating Virtue AI technology, which Fortinet acquired earlier this year. Virtue AI adds policy-derived guardrails, continuous assessment, code analysis, and agent red teaming.</p>
+<p>Fortinet executive vice president Anthony James describes more than 50 simulated application environments in which customers can test agent boundaries before connecting to real systems. He says Virtue can block an agent from communicating with MCP tools or servers not approved for its task and detect prompt sequences that progress from innocuous to malicious.</p>
+<p>FortiAIGate began by monitoring communications to and from AI infrastructure, James adds. Customers deploying agents sought a deeper understanding of the application. Models, MCP servers, agents, and skills "require a little deeper application knowledge than just interpreting the network traffic," he says.</p>
+<p>Overlapping approaches have prompted coordination efforts. In September, Okta announced the Blueprint Alliance with vendors including AWS, CrowdStrike, Google Cloud, Proofpoint, Salesforce, ServiceNow, and Zscaler. The group aims to develop a shared architecture for securing agents across vendors' products.</p>
+<p>The alliance has outlined principles for agent identity, task-scoped access, monitoring, and containment. Whether those principles translate into interoperable products and expanded adoption remains to be seen.</p>
+<p>Taken together, these approaches point to a common requirement: keeping an agent's access tied to its assigned task. Identity verification, security testing, and runtime monitoring address different parts of that requirement, but no single control confirms that an agent will remain within its assignment.</p>
+<p>Emerging control planes aim to connect those controls across tools and systems — limiting agents to their assigned tasks rather than letting AI software determine how far its authority extends.</p>
+<p>Jeffrey Schwartz is a New York–based freelance writer specializing in information security and enterprise IT. Focused on the constant pace of technological change, Jeff has covered the evolution of technologies, including professional broadcast, computing, networking, the Internet, mobile communications, modern cloud infrastructure and software development for over 30 years.</p>
+<p>Jeff has contributed to Dark Reading since 2022 and has written for Channel Futures for over five years. Before launching his freelance career, he was an editor at 1105 Media, where he served as editor-in-chief of Redmond magazine and contributed to its sister publications, including Redmond Channel Partner, Application Development Trends, and Virtualization Review.</p>
+<p>Previously, Jeff held editorial roles at CMP Media’s CommunicationsWeek, InternetWeek, and VARBusiness. Earlier contributions include Pro Sound News, Television Broadcast, Videography, Sound & Communications, Post magazine and Crain’s Electronic Media. Jeff holds a Bachelor of Arts degree in Communications and Journalism from Adelphi University. More details are available on Jeff’s LinkedIn profile: https://www.linkedin.com/in/jeffaschwartz.</p>
+<p>November's Outages Are a Resilience Wake-up Call</p>
+<p>Who's Responsible for the AI Agents Running in Your Network?</p>
+<p>Pressure Mounts for PQC Migration as AI Finds Cracks in Cryptographic Armor</p>
+<p>Water Utilities Face Expertise, Funding Drought While Regulators Debate Fixes</p>
+<p>November's Outages Are a Resilience Wake-up Call</p>
+<p>Who's Responsible for the AI Agents Running in Your Network?</p>
+<p>Pressure Mounts for PQC Migration as AI Finds Cracks in Cryptographic Armor</p>
+<p>Water Utilities Face Expertise, Funding Drought While Regulators Debate Fixes</p>
+<p>AWS Announces New Continuum Capabilities to Boost AI Security</p>
+<p>ArtexPot Looks to Turn Tables on AI Pen Testing Tool</p>
+<p>Proofpoint's Varonis Bet Hinges on Taming AI Agents</p>
+<p>Matters.AI Lands India's Largest Cybersecurity Pre-Series A Round to Fight AI Data Risks</p>
+<p>AI Is Exposing Problems Security Has Lived With for Years</p>
+<p>Copyright © 2026 TechTarget, Inc. d/b/a Informa TechTarget. This website is owned and operated by Informa TechTarget, part of a global network that informs, influences and connects the world’s technology buyers and sellers. All copyright resides with them. Informa PLC’s registered office is 5 Howick Place, London SW1P 1WG. Registered in England and Wales. TechTarget, Inc.’s registered office is 275 Grove St. Newton, MA 02466.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://dev.to/tamizuddin/building-guardrails-for-ai-agents-a-deep-dive-into-least-privilege-sandboxing-and-2fcn" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.darkreading.com/identity-access-management-security/ai-agents-bring-enterprises-new-access-control-challenges" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

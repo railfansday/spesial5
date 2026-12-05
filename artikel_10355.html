@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>My Monitoring Tool Said &quot;0 Events&quot; 6 Times in a Row. It Was Lying Every Time.</title>
+    <title>HighPoint Rocket 7602L Review: Motherboard speed for two Gen5 SSDs, plus bootable RAID</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_10355.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,52 +15,77 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>My Monitoring Tool Said &quot;0 Events&quot; 6 Times in a Row. It Was Lying Every Time.</h1>
+        <h1>HighPoint Rocket 7602L Review: Motherboard speed for two Gen5 SSDs, plus bootable RAID</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-05</p>
         
         <div class="article-body">
-            <img src="https://uploads.sitepoint.com/wp-content/uploads/medium_sitepoint_cover2_99633f6e77.png" alt="My Monitoring Tool Said &quot;0 Events&quot; 6 Times in a Row. It Was Lying Every Time." style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://cdn.mos.cms.futurecdn.net/Et6Q4DwENEjv3FaLRhZH5n-2560-80.jpg" alt="HighPoint Rocket 7602L Review: Motherboard speed for two Gen5 SSDs, plus bootable RAID" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://uploads.sitepoint.com/wp-content/uploads/medium_sitepoint_cover2_99633f6e77.png" alt="My Monitoring Tool Said "0 Events" 6 Times in a Row. It Was Lying Every Time." style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://cdn.mos.cms.futurecdn.net/Et6Q4DwENEjv3FaLRhZH5n-2560-80.jpg" alt="HighPoint Rocket 7602L Review: Motherboard speed for two Gen5 SSDs, plus bootable RAID" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Stay up to date with AI tools, model releases, and developer workflows that matter.</p>
-<p>In an earlier piece, I wrote about building an open-source tool that automates SOC 2 evidence collection from AWS and GitHub for small teams who can't afford Vanta or Drata. That version had two collectors, a dashboard, and real validated results, including a genuine bug in the GitHub collector that only showed up when testing against a personal account instead of an org.</p>
-<p>Since then I've added four things: continuous monitoring, AI-assisted remediation guidance, broader compliance-criteria coverage, and a real test suite with CI. This piece is about a second bug I found while building those, one considerably more dangerous than the first, and the design decisions that came out of fixing it.</p>
-<p>Continuous monitoring works by polling AWS CloudTrail for activity relevant to the tool's compliance checks, then triggering a targeted re-check only when something actually happened. I tested it by deleting a test IAM user and watching the dashboard. It should have caught the DeleteUser event on the next poll.</p>
-<p>My first reaction was that it was broken. The useful part wasn't that reaction; it was not stopping there. I checked whether the event had actually occurred, then checked the permissions on the IAM user running the tool. It didn't have CloudTrail:LookupEvents, so every lookup_events call was throwing an AccessDeniedClientError.</p>
-<p>Here's where it got interesting. The code looped through 14 relevant event names, calling lookup_events for each, catching exceptions along the way. After all 14 failed with AccessDenied, found_events was empty, so the function returned events_found: 0. The scheduler saw 0 events, recorded a clean poll, and moved on, exactly the same result as a legitimate quiet period.</p>
-<p>What this means for you: if your monitoring code has a bare except around an external API call, "I checked and found nothing" and "I couldn't check at all" currently look identical to anything downstream. That's worth auditing in your own pipelines even if you've never touched this tool.</p>
-<p>The comment explains the original intent reasonably well: don't let one flaky lookup kill the whole poll. The problem is the same except block swallows a systemic permissions failure exactly the same way it handles a single transient one.</p>
-<p>If every lookup fails, the result now carries an explicit "ERROR" status, and the scheduler writes a visible, red check_history entry instead of a clean one.</p>
-<p>This exists so the exact bug can't silently come back if someone later "simplifies" the error handling.</p>
-<p>The efficient version of this would be event-driven, AWS EventBridge pushes a notification the moment something happens. I didn't build it that way, and it's a constraint, not a preference: a laptop doesn't have a public address. EventBridge, SNS, or any push-based system works by sending an HTTP POST to a URL that has to be reachable from AWS's servers, a public IP or hostname, an open firewall, a valid TLS cert, permanent uptime. localhost:8000 means nothing to AWS.</p>
-<p>Polling flips the direction: the tool reaches out to AWS on a schedule, which works from anywhere with outbound HTTPS. The tradeoff is latency and some wasted calls when nothing happened, but it needs zero infrastructure of its own. For a self-hosted, localhost-first tool, that tradeoff is the right one.</p>
-<p>Once the tool finds a problem, the next question is what to do about it. I didn't want to require an AI API key, but I also didn't want to settle for generic advice when AI could make it specific.</p>
-<p>Tier 1 covers every finding category, IAM MFA, S3 public access, branch protection, with actual click-by-click instructions, not generic advice. Tier 2 is opt-in: the tool sends the specific finding's detail (username, bucket name, repo name) to the model and gets back guidance naming that exact resource.</p>
-<p>The last piece was going back and adding a real automated test suite and CI pipeline after the functionality already worked. Every core module now has pytest unit tests that run without real AWS or GitHub credentials, all external calls are mocked, so any contributor can verify correctness before touching a live account. GitHub Actions runs the full suite on every push.</p>
-<p>For a project whose entire value proposition is "trust this to tell you what's broken," the tool itself being verifiably correct isn't optional.</p>
-<p>The test suite: 26 tests across seven files, covering the diffing logic, both AI providers (mocked), PDF export, and the regression test above. All 26 pass, and CI runs automatically on every push.</p>
-<p>Continuous monitoring, live: after deploying the fix, I deleted a real test IAM user and watched the poll log:</p>
-<p>Six consecutive honest "0 events" polls, followed by one that correctly caught the real DeleteUser action with the exact CloudTrail event name attached. A tool that only ever shows activity would be easy to fake; one that correctly reports "nothing happened" most of the time, then correctly catches the one poll where something did, is harder to dismiss as coincidence.</p>
-<p>AI-tailored remediation, live: run against a real GitHub account with 14 repos, none with branch protection enabled, the tool returned this for one specific finding:</p>
-<p>"To address the finding regarding the 'terraform-provider-aws' repository, you need to enable branch protection for the 'main' branch. This action will help you comply with SOC 2 CC8.1 by ensuring that all changes are reviewed before they are merged into the default branch."</p>
-<p>It named the exact repository and its actual default branch, not a templated response with a variable swapped in.</p>
-<p>No. It's a free starting point for teams that can't afford those tools yet, not a competitor to them.</p>
-<p>No, every AWS and GitHub call is read-only.</p>
-<p>What happens if the tool loses permissions after it's already running?</p>
-<p>With the fix, it surfaces an explicit ERROR status and a visible failure message instead of silently reporting "all clear."</p>
-<p>Why polling instead of real-time webhooks?</p>
-<p>Because a self-hosted tool on a laptop has no publicly reachable address for AWS to call. Polling needs no inbound infrastructure.</p>
-<p>Do I need an OpenAI or Anthropic key to use it?</p>
-<p>No, the free tier covers every finding category with hand-written remediation steps. AI guidance is opt-in.</p>
-<p>Is the test suite real, or just a few happy-path checks?</p>
-<p>26 tests across seven files, all mocked (no live credentials needed to run them), including a dedicated regression test for the exact bug this article describes.</p>
-<p>SOC 2 compliance tooling was built for companies with dedicated security teams and compliance budgets. A five-engineer startup closing its first enterprise deal faces the same audit requirements with none of those resources. This tool is self-hosted, open-source, and talks directly to your own AWS/GitHub accounts, no subscription, no vendor, no data leaving your environment. The whole project is built around one constraint: a two-person team should be able to run it, understand what it's checking, and act on what it finds.</p>
-<p>Since this round of work, I've also added a one-click executive report: a plain-English PDF summary of the account's SOC 2 posture, written for a non-technical stakeholder rather than an engineer, using the same AI key. And compliance coverage now includes a CC6.2 check for stale IAM access keys, unused or un-rotated for 90+ days, with the same free, hand-written remediation steps as every other finding.</p>
-<p>Suman Shashikumar is a Site Reliability Engineer with 10+ years of experience, currently at J.P. Morgan. This project was built entirely independently, outside the scope of his employment. Source: github.com/sumansetty12/SOC2</p>
-<p>Get the freshest news and resources for developers, designers and digital creators in your inbox each week</p>
+                <p>Join for quick access. Enter your email below and we'll send confirmation plus sign you up to our newsletter.</p>
+<p>Join for quick access. Enter your email below and we'll send confirmation plus sign you up to our newsletter.</p>
+<p>Get started with free access to reviews, badges and discussions.</p>
+<p>Unlock exclusive tools and insights for enthusiasts who want more.</p>
+<p>Access Bench, Roadmaps, deep analysis and other exclusive tools.</p>
+<p>Dive into our proprietary testing data and compare hardware with detailed benchmarks.</p>
+<p>Go beyond the headlines with expert reporting on the hardware industry.</p>
+<p>Track upcoming CPUs, GPUs and tech releases before they arrive.</p>
+<p>In-depth features, interviews and insider stories from the world of hardware.</p>
+<p>Expert insights and analysis delivered to your inbox.</p>
+<p>Dive into our proprietary testing data and compare hardware with detailed benchmarks.</p>
+<p>Go beyond the headlines with expert reporting on the hardware industry.</p>
+<p>Track upcoming CPUs, GPUs and tech releases before they arrive.</p>
+<p>In-depth features, interviews and insider stories from the world of hardware.</p>
+<p>Expert insights and analysis delivered to your inbox.</p>
+<p>Keep exploring and earning more as a member.</p>
+<p>Reviews, benchmarks, and updates on current GPUs.</p>
+<p>When you purchase through links on our site, we may earn an affiliate commission. Here’s how it works.</p>
+<p>The HighPoint Rocket 7602L is a well-equipped Gen5 card with bootable RAID, active cooling and USB-C monitoring. HighPoint’s driver costs some speed at low queue depths, but generally performance is quite good.</p>
+<p>Latency cost at low queue depths with HighPoint’s driver</p>
+<p>Slower RAID 1 rebuilds than mdadm with its limit lifted</p>
+<p>Why you can trust Tom's Hardware
+
+
+
+
+Our expert reviewers spend hours testing and comparing products and services so you can choose the best for you. Find out more about how we test.</p>
+<p>When you need more drives and more performance, turning to an add-in card (AIC) can make a lot of sense. Few names are trusted more than HighPoint for that, and they offer an array of products to fit a diversity of needs. Usually you are picking up an AIC for the switch or RAID, but a less expensive option that uses only a retimer can be effective in many cases. That’s where the Rocket 7602L comes into play. This is similar to many multi-drive consumer/retail cards where the motherboard needs PCIe bifurcation support, but with a twist: this has extra features, such as physical status monitoring, and full software and driver support.</p>
+<p>The other factor is quality. Gen5 SSDs, especially the very fastest ones and largest ones, can strain over longer traces and with lower-quality retimers. HighPoint says the Rocket 7602L’s latency and throughput are virtually identical to those of a native M.2 slot on the motherboard. We put those claims to the test and point out the strengths and weaknesses of HighPoint’s approach, as it does offer its own optional driver. In fact, our main goal is to show what you lose and where by going with this card, with or without HighPoint’s driver.</p>
+<p>We had one big issue with this card, and that is that, with default settings on, we had some tests with very large performance differences. Default settings mean CPU C-states, or sleep states, are enabled. This is pretty common for consumer platforms, although we will disable this to get the best performance. They are always off on our enterprise tests — that’s realistic for that platform — but an AIC with a retimer, rather than a switch, that’s also using consumer drives, may very well end up in a system with such states enabled. HighPoint markets this card for more serious systems, but we wanted to verify for enthusiasts who might not be aware.</p>
+<p>Unfortunately, having the C-states enabled affected HighPoint’s driver more than Linux’s own driver in some scenarios, so we hold deep C-states off in our tests and show their effect separately at queue depth 1 (QD1). In general this setting has little impact on large sequential transfers at high queue depths on single drives and RAID 0, but it can cost a lot whenever each CPU thread has only a few requests in flight, and it’s most expensive at QD1.</p>
+<p>PCIe 5.0 x16; needs bifurcation, x4x4x4x4 or x8x4x4</p>
+<p>Two, PCIe 5.0 x4 each; 2242, 2260 and 2280 drives</p>
+<p>Astera Labs PT5161L retimer; no PCIe switch</p>
+<p>RAID 0, RAID 1 and single drives, through HighPoint’s hptnvme driver</p>
+<p>Boots from a single drive or a RAID 0 or RAID 1 array; UEFI HII utility</p>
+<p>Windows; Linux (HighPoint lists RHEL, Ubuntu, Rocky Linux and CentOS, and also offers Debian drivers)</p>
+<p>WebGUI and CLI; USB-C port for HighPoint’s HPT Utility (temperatures, fan, power, link status, firmware)</p>
+<p>Heatsink with a 40mm fan; thermal pads for the drives</p>
+<p>Bracket LEDs for each drive, the fan and the retimer; buzzer for fan and retimer temperature faults, and (per HighPoint) a drive going offline</p>
+<p>MCU 1.1.17, retimer 2.13.0, PCB 1.1; hptnvme driver 1.9.12, raid_manage 3.2.82</p>
+<p>HighPoint has a variety of downloads for the Rocket 7602L: the HPT Utility, Windows and Linux software, and various Linux driver packages. HighPoint’s software is optional with the R7602L. Without it, the R7602L is a plain adapter: the drives show up as ordinary NVMe devices, and the operating system’s own driver handles them. You can still build arrays with the OS’s software RAID. HighPoint’s RAID, including bootable arrays, and the card’s management features do need HighPoint’s software.</p>
+<p>HighPoint’s driver, hptnvme, takes the drives over from the operating system’s NVMe driver, so this is still software RAID that runs on the host CPU, not on the card. On Linux, the drives then appear as HighPoint block devices instead of standard NVMe devices. HighPoint offers prebuilt drivers for specific releases of Ubuntu, Debian, and Red Hat Enterprise Linux, plus a package that builds the driver from source for the running kernel.</p>
+<p>That package, version 1.9.12, lists kernels up to 7.0, and it needed a small change before it would compile on our bench’s 7.2 kernel. We run Debian’s own backports kernel because the board’s Intel E610 network controller isn’t supported by Debian 13’s stock 6.12 kernel. The change only updates one type in a function definition to match newer kernels, and the driver never reads that value, so it behaves the same. HighPoint approved the change, though it recommends Debian 13’s stock kernel, which its package supports. It also told us the driver only takes over drives that sit behind its own cards.</p>
+<p>Get Tom's Hardware's best news and in-depth reviews, straight to your inbox.</p>
+<p>HighPoint’s Linux installer does more than install a driver. It adds the driver to the system’s initramfs startup script, rewrites the kernel boot options in GRUB, and adds a daily job that checks for driver updates over unencrypted HTTP, along with a service that rebuilds the driver at shutdown. We didn’t run it and, instead, we built the driver and loaded it by hand. HighPoint told us the GRUB change only removes an old pcie_aspm setting of its own and can be skipped, but there’s no supported way to install just the driver. HighPoint also confirmed the driver isn’t signed, so on a system with Secure Boot on you’d typically have to sign it yourself, and it didn’t say whether the downloaded updates are verified.</p>
+<p>The Linux software package adds HighPoint’s RAID manager: a background service with a browser-based WebGUI and a command-line tool, hptraidconf. It creates and deletes arrays (RAID 0 and RAID 1 on this two-slot card) and handles rebuilds, including an automatic rebuild onto a replacement drive with an adjustable priority. It also reads each drive’s SMART data and temperatures, logs card and drive temperatures every minute, and can send email alerts. On the R7602L, RAID 0 supports 128K, 256K, and 512K stripes. We used the command-line tool for all our RAID work. HighPoint told us arrays can only move to other cards in the same series, and that the card has no host-memory cache, so the write-back and write-through settings have no effect on its NVMe arrays.</p>
+<p>The HPT Utility talks to the card itself rather than the drives, through a USB-C port on the bracket that connects to a USB port on the same PC. It runs on Windows and Linux and reports the card’s serial number and firmware versions, its chip temperature, board voltages, power draw, fan speed, and the link speed and width of each M.2 slot. It can also update the card’s firmware.</p>
+<p>HighPoint also offers a Windows software package and a UEFI tool for managing arrays before an operating system loads. Our bench runs Linux only, and we didn’t boot from the card, so we didn’t test either one.</p>
+<p>The HighPoint Rocket 7602L is a dual M.2 NVMe SSD AIC that can host one or two drives up to PCIe 5.0 speeds. This board uses a retimer, not a switch, so bifurcation support is required on the host motherboard. This is pretty standard hardware, but a quality retimer is needed to maintain the high speeds required by Gen5 SSDs. The card is built as a low-profile solution so it can fit into servers and workstations. Interfaces include UEFI, WebGUI, and CLI for additional control.</p>
+<p>The card includes LEDs for status, in addition to having audible buzzer alarms. The user guide lists beeps for a failing fan or an overheating retimer, and HighPoint told us the card also beeps when a drive drops offline, though not during a rebuild. We didn’t pull a running drive to test that. Monitoring is handled over USB-C with an appropriate cable and software. HighPoint’s datasheet lists 29.58W, and its user guide measured 23.7W under load with two SN8100 drives installed. We didn’t measure power.</p>
+<p>Speaking of the retimer, HighPoint went with an Astera Labs PT5161L, which is 16-lane, though only eight lanes go to the drives here. The retimer cleans up the signal before passing it on, which matters most over longer traces, and it’s built for PCIe 5.0. This is a little overkill for our board, and we did not find a significant difference when putting the card in various slots.</p>
+<p>Current page:
+
+HighPoint Rocket 7602L Introduction</p>
+<p>Shane Downing is a Contributing Writer for Tom’s Hardware, covering consumer storage, PC hardware, and AI.</p>
+<p>Tom's Hardware is part of Future US Inc, an international media group and leading digital publisher. Visit our corporate site.</p>
+<p>©
+Future US, Inc. Full 7th Floor, 130 West 42nd Street,
+New York,
+NY 10036.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://www.sitepoint.com/my-monitoring-tool-said-0-events-6-times-in-a-row-it-was-lying-every-time/?utm_source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.tomshardware.com/pc-components/ssds/highpoint-rocket-7602l-gen5-ssd-aic-review" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

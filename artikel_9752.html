@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>A Linux Command Is Hanging. Here&#x27;s How to Find Out What It&#x27;s Waiting For</title>
+    <title>A new approach to Raspberry Pi OS releases</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9752.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,89 +15,76 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>A Linux Command Is Hanging. Here&#x27;s How to Find Out What It&#x27;s Waiting For</h1>
+        <h1>A new approach to Raspberry Pi OS releases</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-05</p>
         
         <div class="article-body">
-            <img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fkfahizlyonb7x6dujxpa.png" alt="A Linux Command Is Hanging. Here&#x27;s How to Find Out What It&#x27;s Waiting For" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fkfahizlyonb7x6dujxpa.png" alt="A Linux Command Is Hanging. Here's How to Find Out What It's Waiting For" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            
+            
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Posted on Dec 5
-•
-Originally published at asepsayyad007.in</p>
-<p>You run df -h on a production box, or kick off a deployment script, or type ls /mnt/backups. Nothing comes back. The cursor sits on a blank line and blinks.</p>
-<p>Ten seconds pass. Then a minute. You slam Ctrl+C, and the terminal still refuses to give your prompt back.</p>
-<p>At that point, most people open a second SSH session and fire kill -9 at the PID. Sometimes that works. Other times even kill -9 does nothing at all, and worse, you just destroyed the only runtime evidence explaining why the server stalled in the first place.</p>
-<p>A hanging Linux command is rarely "doing nothing." It is blocked inside a specific system call, waiting on a network socket, locked behind another PID, prompting for unseen input, or asleep inside the kernel waiting on storage that stopped answering. Read what the kernel already tracks before guessing.</p>
-<p>Before attaching strace or pulling out heavy profilers, ask ps two questions: what state is the process in, and what kernel function put it to sleep?</p>
-<p>The STAT column tells you how the kernel scheduler currently treats that thread. Four state letters show up constantly when commands hang:</p>
-<p>Right next to STAT sits wchan, short for wait channel. The :32 modifier matters because older ps output truncates symbol names down to six characters, leaving you staring at useless fragments. With wchan:32, you get the full kernel function name where the process went to sleep:</p>
-<p>Look how much signal comes out of one ps line. PID 18412 (df) sits in rpc_wait_bit_killable, pointing to a stalled NFS or SunRPC mount. PID 19044 is in ep_poll, meaning curl waits on a socket or DNS reply. PID 19520 is blocked on pipe_wait because the other end of its pipe stopped reading or writing. PID 20118 sits in futex_wait_queue, pointing to mutex or lock contention inside Python.</p>
-<p>You can also read the wait channel straight from /proc for a known PID:</p>
-<p>If /proc/<PID>/wchan prints 0, the process is currently executing rather than sleeping. Any other symbol name gives you the exact kernel gatekeeper holding your process hostage.</p>
-<p>Many engineers jump straight to strace -p <PID> when something stalls. On a busy production service, that reflex carries two traps. strace uses ptrace, which pauses the target at every syscall boundary and slows multi-threaded runtimes down sharply. Even worse, if the process sits in D state inside the kernel, strace freezes your own shell too because ptrace waits for the kernel syscall to exit before returning control.</p>
-<p>Reading /proc skips both traps. Those virtual files are read-only snapshots from kernel task structs and never pause the target thread.</p>
-<p>The first number is the system call ID, followed by six hex register arguments, the stack pointer, and the instruction pointer. On x86_64 Linux, syscall 232 is epoll_wait. Syscall 0 is read, 1 is write, 7 is poll, 42 is connect, 61 is wait4, and 202 is futex. If the process runs user-space code at that instant, /proc/<PID>/syscall prints running.</p>
-<p>Note that the second token (0x4 in the example above) is the first argument passed to the syscall. For read, write, or epoll_wait, that first argument is the file descriptor number: fd 4 in decimal. Now you already know which descriptor to inspect next without running a single trace tool.</p>
-<p>Next, check the full kernel call trace of that sleeping thread:</p>
-<p>For an NFS hang (D state), /proc/<PID>/stack gives you an unmistakable trace:</p>
-<p>There is zero guesswork here. df called vfs_statfs(), walked into nfs4_proc_statfs(), dispatched an RPC over sunrpc, and went to sleep waiting on a storage server that stopped answering.</p>
-<p>One more /proc file tells you whether the command is dead frozen or retrying in a loop:</p>
-<p>If voluntary_ctxt_switches stays at 412 on both checks, the thread stayed parked on the exact same blocking call. If it climbs by hundreds per second while your terminal looks dead, the command is waking up repeatedly on timeouts or EAGAIN retries.</p>
-<p>When the process is in S state and /proc points to a user-space loop or an unclear wait, attach strace:</p>
-<p>When you attach strace to a stalled process, notice how the last line has no closing parenthesis or return value yet:</p>
-<p>That incomplete line is gold. strace prints the syscall name and arguments on entry, then pauses output until the syscall returns. Seeing read(0, means the process is blocked reading file descriptor 0 (standard input). Somebody's automated deployment script ran unzip, rm -i, apt, or ssh without batch flags, and it is silently sitting there waiting for a human to type y or a password on a non-interactive shell.</p>
-<p>Other common incomplete lines tell different stories immediately:</p>
-<p>connect(5, {sa_family=AF_INET, sin_addr=inet_addr("10.42.8.19"), sin_port=htons(5432)}, 16 means a TCP handshake is hanging. A firewall or cloud security group is dropping SYN packets silently instead of rejecting them, forcing Linux to burn through net.ipv4.tcp_syn_retries (around 127 seconds by default with tcp_syn_retries=6) before timing out.</p>
-<p>flock(3, LOCK_EX means another script or cron job holds an exclusive file lock on fd 3.</p>
-<p>wait4(20411, means PID 19520 is just a wrapper shell or Python parent waiting for child PID 20411 to exit. Now you know to inspect 20411 instead.</p>
-<p>If you run Debian or Ubuntu and strace -p <PID> fails with Operation not permitted even when you own the process, that is Yama ptrace hardening (kernel.yama.ptrace_scope = 1), which blocks non-parent processes from attaching without sudo. Just prepend sudo rather than disabling the sysctl on production hosts.</p>
-<p>Knowing a process is blocked on read(7, ...) or flock(3, LOCK_EX) leaves one obvious question: what on earth is file descriptor 7?</p>
-<p>Inspect /proc/<PID>/fd first, because ls -l resolves kernel symlinks cleanly without blocking:</p>
-<p>And if you want the current offset, open flags, or lock metadata for fd 3, read /proc/<PID>/fdinfo/3:</p>
-<p>When fd 3 points to a locked file, lslocks exposes the exact PID holding that lock:</p>
-<p>Notice (blocked) on PID 19520 and the holder PID 17201 right above it. That turns a mysterious hang into a five-second root cause.</p>
-<p>Now what about pipe:[948210]? Pipe hangs trip people up constantly in CI/CD runners, Jenkins agents, and systemd hooks. Suppose a script runs a background daemon and pipes stdout back to SSH or Ansible. Even after the main script finishes, SSH hangs forever because the background child inherited the write end of pipe:[948210] and kept it open.</p>
-<p>Find both ends of that pipe inode across the whole system:</p>
-<p>Watch those three lsof flags closely: -n skips DNS lookups, -P skips /etc/services port translations, and -b tells lsof to avoid kernel functions that might block, like stat() or readlink() on a dead filesystem mount. Forgetting -b -n -P is the fastest way to hang your own diagnostic shell while trying to diagnose a hung command.</p>
-<p>If lsof is not installed on a stripped container or minimal server, /proc gives you the exact same pipe lookup in pure bash:</p>
-<p>Every matching PID shows up with its file descriptor symlink pointing to pipe:[948210].</p>
-<p>When wchan reads sk_wait_data, inet_csk_accept, or ep_poll, or fd points to socket:[949112], ss shows you the network side immediately.</p>
-<p>If the socket sits in SYN-SENT, your server sent the TCP SYN packet and never got a SYN-ACK or an ICMP reset back:</p>
-<p>A rejected port returns ECONNREFUSED in less than a millisecond. A silently dropped packet leaves your command hanging in SYN-SENT for two minutes while the kernel retries with exponential backoff. Check firewall rules (iptables, nftables, AWS security groups, Azure NSGs) or routing on the path to 10.42.8.19:5432.</p>
-<p>If the socket is already ESTAB, look at Recv-Q and Send-Q in ss -tanp. A non-zero Send-Q that never drains means the remote peer's TCP receive window collapsed or packets are dropping on the wire (check ss -ti for retrans and rto). A Recv-Q sitting at 0 on ESTAB means the handshake finished, your command sent its payload, and the remote API or database stopped sending bytes back.</p>
-<p>Then there is the classic hidden culprit: UDP DNS stalls. Run sudo ss -uap | grep 19044 and check if your command has an open UDP socket to port 53. Standard glibc getaddrinfo() reads /etc/resolv.conf top to bottom. If the first nameserver entry is unreachable (an old VPN DNS IP or a dead VPC resolver), glibc waits for its timeout (5 seconds per attempt by default) before trying the second server, and it repeats that stall for every lookup unless options timeout:1 attempts:2 or rotate is tuned, or a local caching resolver is running.</p>
-<p>Uninterruptible sleep (D state) deserves separate handling because standard debugging intuitions break down completely here.</p>
-<p>I once watched an engineer run df -h to check disk usage, see it hang, open a new SSH tab, run df -h again to "double-check," and end up with four wedged SSH sessions stacked on a single dead NFS mount. df -h iterates over every mount in /proc/mounts and calls statfs() on each one. If /mnt/archive is a hard-mounted NFS share whose storage server dropped offline, every df invocation freezes at /mnt/archive.</p>
-<p>That second line comes from the kernel hung-task detector (kernel.hung_task_timeout_secs, typically 120 seconds), and it often prints a full kernel stack trace straight into dmesg for you.</p>
-<p>If the mount is not NFS, inspect the local disk I/O queues with iostat:</p>
-<p>Watch await (average I/O wait in milliseconds) and aqu-sz (average queue depth). When a dying NVMe drive or overloaded SAN volume starts dropping commands, aqu-sz spikes while completion throughput drops near zero, pushing every process touching that block device into D state.</p>
-<p>To check local disk space without triggering a dead network mount hang, pass -l (local filesystems only) or wrap risky commands in timeout:</p>
-<p>And if a dead NFS mount is freezing monitoring agents across the node, umount -l /mnt/archive (lazy unmount) detaches the mount namespace immediately so new commands stop hitting it, even if old stuck processes wait until the network recovers or the server reboots cleanly.</p>
-<p>Not every hang involves the kernel network stack or failing disks. Plenty of "frozen" commands are sitting there waiting for a human who is not at the keyboard.</p>
-<p>Check the process tree under your command:</p>
-<p>You might run a backup script, check ps, and assume backup.sh hung, only to see pstree reveal:</p>
-<p>If ssh waits on host confirmation (Are you sure you want to continue connecting (yes/no)?), sudo asks for a password without NOPASSWD, unzip asks to overwrite a file, or systemctl status opens less inside a script, the same stall hits. Check fd 0 and 1 on the leaf child:</p>
-<p>If fd 0 points to a pipe with no writer or a pseudo-terminal nobody is typing into, add explicit non-interactive flags in your automation: ssh -o BatchMode=yes, DEBIAN_FRONTEND=noninteractive, GIT_TERMINAL_PROMPT=0, and SYSTEMD_PAGER="".</p>
-<p>Most sysadmins treat the Linux load average (uptime, top) as a pure CPU utilization gauge. On macOS, Solaris, and BSD systems, that mental model holds true because load average tracks runnable and running CPU threads.</p>
-<p>Linux breaks that assumption on purpose. Inside kernel/sched/loadavg.c, the Linux kernel counts tasks in uninterruptible sleep (TASK_UNINTERRUPTIBLE, D state) right alongside runnable tasks (TASK_RUNNING) when computing the 1-, 5-, and 15-minute load averages. That behavior dates back to a 1993 kernel patch by Matthias Urlichs so system load would reflect overall machine demand, including processes stalled on disk or network storage I/O.</p>
-<p>That is why a single hung NFS server can drive a Linux host's load average above 80.00 while top shows CPU usage sitting at 99% idle. High load average with zero CPU burn is one of the fastest fingerprints of widespread D-state blocking.</p>
-<p>Before reaching for kill on a stalled command, run these four checks in a second shell:</p>
-<p>Drop this helper into ~/.bashrc so you never mistype the /proc paths during an outage:</p>
-<p>Once rpc_wait_bit_killable, flock, read(0,, or SYN-SENT shows up in plain text, you fix the real blocker instead of restarting blind.</p>
-<p>What is the trickiest hanging process you had to track down in production, and which command finally exposed what it was waiting on?</p>
-<p>If this breakdown saved you hours of debugging or gave you something practical to use in production, consider buying me a coffee. Your support directly fuels independent, zero-fluff Linux and DevOps technical guides.</p>
-<p>Asep Sayyad is a Linux and DevOps engineer passionate about Linux administration, automation, cloud technologies, containers, and open-source software. He enjoys solving real-world infrastructure challenges and sharing practical knowledge through in-depth technical articles, tutorials, and hands-on guides.</p>
-<p>His goal is to help aspiring and experienced engineers build stronger Linux and DevOps skills with content focused on real production scenarios rather than theory alone.</p>
-<p>If this guide saved you hours of debugging or gave you something practical for production, consider:</p>
-<p>You can also follow me for more practical content on Linux, DevOps, Cloud, Containers, Automation, and Open Source. Thanks for reading, and enjoy your learning!</p>
-<p>DEV Community — A space to discuss and keep up software development and manage your software career</p>
-<p>Built on Forem — the open source software that powers DEV and other inclusive communities.</p>
-<p>Made with love and Ruby on Rails. DEV Community © 2016 - 2026.</p>
-<p>We're a place where coders share, stay up-to-date and grow their careers.</p>
+                <p>Raspberry Pi has announced
+that it will be speeding up its release of installation images and making 
+browser installation a post-installation option due the influx of LLM-discovered
+security vulnerabilities:</p>
+<p>We used to update our release images whenever we had made significant changes
+— usually every few months. But from now on, the images available on our downloads
+page will be updated every day. If you download an image, you can be
+confident that it contains all the latest patches and fixes released within the
+last couple of days, and is bang up to date as a result. You should obviously
+continue to update it on a regular basis, but at least you will be starting with
+something that is as secure as we can make it!</p>
+<p>To further reinforce this, and bearing in mind that a significant proportion
+of exploits are being found in browsers, we are no longer including either
+Chromium or Firefox in the download images. In the past, when you ran the
+first-boot wizard, you were prompted to choose which of them to make the
+default; that page now offers to install one or the other for you instead. For
+people who don't ever need to use a browser, this means that there won't be one
+on the system at all, and that hence any browser-based vulnerabilities can never
+affect them.</p>
+<p>The only explanation I can think of is that they want users to go through the interactive installer every time so that we are prompted to enable whatever new hotness has been introduced in the latest version. But that is silly. If the new thing is required, it can be handled with Depends or Recommends. If the new thing is optional, then you can advertise it in the release notes. Or if you really, really care, you can make a bespoke "upgrade to the latest Raspberry Pi OS" application which shows whatever prompts you want (preferably with both a GUI and an ncurses version, for those of us running headless).</p>
+<p>And dist-upgrade does not always just work. Often additional manual work is required.</p>
+<p>Biggest example of that was when they completely changed the kernel/bootloader packaging a couple of releases ago, which left the system un-bootable after dist-upgrade without major additional work.</p>
+<p>dist-upgrade on RaspberryPi-OS works fine iff you can manually fix all resulting breakage.
+Nothing the ordinary Raspberry Pi user would be expected to know how to do.</p>
+<p>Yes, if would be great if this just worked. But quite honestly, I think this development time is spent better in other areas.</p>
+<p>If Raspberry Pi OS were a "cattle-oriented" OS, or even just a general-purpose Linux distro, I might be inclined to agree. But a Raspberry Pi is on the extreme "pet" end of the spectrum. Reimaging pets is far more annoying and time-consuming than reimaging cattle. I have to figure out all of the random stuff I've installed on it over the last N years, all of the config settings I may have changed, etc., and redo everything from scratch on the new system, most likely by hand. This is simply uncivilized by 2026 standards.
+
+Besides, no matter what, they need to write the code to implement whatever configuration their OS needs. The only difference is whether that code lives in APT packages or in some non-standard installer application. So this is not a net increase in overall development work. It is doing roughly the same work in a different place.</p>
+<p>Besides, no matter what, they need to write the code to implement whatever configuration their OS needs. The only difference is whether that code lives in APT packages or in some non-standard installer application. So this is not a net increase in overall development work. It is doing roughly the same work in a different place.</p>
+<p>Posted Nov 30, 2026 20:15 UTC (Mon)
+                               by Cyberax (✭ supporter ✭, #52523)
+                              [Link] (7 responses)</p>
+<p>Posted Nov 30, 2026 23:18 UTC (Mon)
+                               by Cyberax (✭ supporter ✭, #52523)
+                              [Link] (5 responses)</p>
+<p>Posted Dec 1, 2026 0:35 UTC (Tue)
+                               by rgmoore (✭ supporter ✭, #75)
+                              [Link] (3 responses)</p>
+<p>Posted Dec 1, 2026 20:04 UTC (Tue)
+                               by rgmoore (✭ supporter ✭, #75)
+                              [Link] (1 responses)</p>
+<p>Sure, but I can't believe it's that much effort.  If Debian can make it work smoothly almost all the time on a wide variety of different hardware, surely it's not that bad for Raspberry Pi OS running on a very standard and limited set of hardware?
+
+One of the reasons I like Linux (Debian specifically) over Windows is that an upgrade generally doesn't mean a complete reinstallation, and I think it's worth whatever effort the Raspberry Pi developers need to put in to make that happen.  And I think there's a side-benefit of improved package quality too.</p>
+<p>One of the reasons I like Linux (Debian specifically) over Windows is that an upgrade generally doesn't mean a complete reinstallation, and I think it's worth whatever effort the Raspberry Pi developers need to put in to make that happen.  And I think there's a side-benefit of improved package quality too.</p>
+<p>I have never known a re-install NOT hose GRUB in that situation. Granted this is extremely unlikely to apply to RasbPi. And yes, this is a pet server/workstation.
+
+Cheers,
+Wol</p>
+<p>Posted Dec 1, 2026 3:08 UTC (Tue)
+                               by gdt (guest, #6284)
+                              [Link]</p>
+<p>I've done dist-upgrade on various hardware since the Raspberry Pi was released, including a 32-bit to 64-bit migration, and fixed the various breakages from those upgrades. This took proficient Linux systems administration skills. That is not a level of skill which can be assumed of the Raspberry Pi's target audiences. Whereas Debian can make that assumption, as seen by Debian's release notes having  statements like "If you have non-free firmware installed it is recommended to add non-free-firmware to your APT sources" with no mention of how that might be done or a worked example*.
+
+(* Noting that this is not a complaint, Debian can fairly assume its audience is proficient systems administrators; and there is benefit in the release notes being a shortish checklist rather than a completely-worked procedure of hundreds of pages.)</p>
+<p>(* Noting that this is not a complaint, Debian can fairly assume its audience is proficient systems administrators; and there is benefit in the release notes being a shortish checklist rather than a completely-worked procedure of hundreds of pages.)</p>
+<p>Copyright © 2026, Eklektix, Inc.
+            
+            Comments and public postings are copyrighted by their creators.
+            Linux  is a registered trademark of Linus Torvalds</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://dev.to/asepsayyad007/a-linux-command-is-hanging-heres-how-to-find-out-what-its-waiting-for-a1b" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://lwn.net/Articles/1110588/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
