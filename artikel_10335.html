@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TPU Model Design Considerations and Optimization Guide</title>
+    <title>Nerds Unleashed: Inside Nerds Gummy Clusters’ explosive growth and the surprising places your favorite candy’s going to turn up next</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_10335.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,44 +15,285 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>TPU Model Design Considerations and Optimization Guide</h1>
+        <h1>Nerds Unleashed: Inside Nerds Gummy Clusters’ explosive growth and the surprising places your favorite candy’s going to turn up next</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-06</p>
         
         <div class="article-body">
-            <img src="https://storage.googleapis.com/gweb-developer-goog-blog-assets/images/header_image_image.2e16d0ba.fill-1200x600.jpg" alt="TPU Model Design Considerations and Optimization Guide" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://storage.googleapis.com/gweb-developer-goog-blog-assets/images/header_image_image.2e16d0ba.fill-1200x600.jpg" alt="TPU Model Design Considerations and Optimization Guide" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            
+            
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Google designed TPUs from the ground up to be exceptionally efficient for machine learning workloads, delivering top-tier performance per total cost of ownership (TCO). Because TPUs trade general-purpose hardware scheduling for wide systolic arrays, dedicated SparseCore engines, and custom interconnect fabrics, adhering to specific architectural best practices is essential to achieve maximum performance. To help developers get the most out of TPUs, we are launching the open-source AI-Hypercomputer/tpu-codesign guide. This post highlights its key principles—spanning shape alignment, architectural choices like LatentMoE, and parallelism strategies—to accelerate LLMs, Mixture-of-Experts (MoE) models, and other hardware-intensive workloads on TPUs.</p>
-<p>Performance tuning starts with model definition. Architectural choices made before the first training step set permanent ceilings on MFU (Model FLOP Utilization), cost, and serving latency. This guide gives concrete, hardware-grounded design rules for teams building or adapting models for TPUs, organized into three groups:</p>
-<p>How to use this guide. The shape rules apply to anyone designing a new model. If you are adapting an existing model rather than designing one, the Expressing Parallelism section applies without touching the checkpoint. The general rules hold for any large-matmul architecture (dense LLMs, multimodal, and world models), and the companion AI-Hypercomputer/tpu-codesign repository grows model- and workload-specific sections over time.</p>
-<p>Eighth-generation TPUs. These principles carry forward to TPU 8t and TPU 8i and to the newly announced TPU 8tx and TPU 8i Max. The reasoning stays the same and the thresholds move with the hardware. TPU 8t and TPU 8i both add native FP4. For training, TPU 8t also brings more balanced Vector Processing Unit (VPU) scaling. For serving, TPU 8i adds the Boardfly topology, a Collectives Acceleration Engine (CAE), and 3x more on-chip SRAM. We note the effects inline in Principles 5–8, and follow-up posts will cover eighth-generation designs in depth.</p>
-<p>Measured evidence. Alongside the published sources, notes marked Measured carry results from our own Ironwood profiling program: open 20–30B MoEs (a Qwen3-30B-derived LatentMoE variant; GPT-OSS-20B) plus dense controls, single slice (except for the 512-chip TPU v7x and 1,024-chip TPU v4 ablations in Principle 4), BF16, training shapes up to 32K sequence, all against tuned-systems baselines. Treat the trends and rankings as transferable, the exact percentages as config-specific.</p>
-<p>TPUs are purpose-built custom ML ASICs designed from the ground up to deliver state-of-the-art performance per total cost of ownership (TCO). While their architectural choices—such as wide 256×256 systolic arrays, software-managed VMEM, dedicated SparseCore engines, and direct multi-dimensional ICI fabrics—enable exceptional efficiency, they inherently create specific structural constraints and programming patterns that must be carefully followed to unlock maximal performance. Reaching peak efficiency requires aligning model shapes, routing, and parallelism directly with these underlying hardware characteristics:</p>
-<p>Make d_model, FFN and expert intermediate widths (d_ff), latent widths, attention projections, and padded vocabulary sizes (used as contracting or output dimensions) multiples of 256 to match the 256×256 MXU systolic array. Token/batch axes and counts such as heads, layers, and experts are exempt. The most frequently missed dimension is head_dim: at 64 or 128, flash-attention QK products leave the MXU ≥ 50% idle. Reshape to head_dim = 256 with proportionally fewer Q and KV heads, preserving total projection widths and logical KV cache bytes (iso-quality in our ablations).</p>
-<p>Measured: Reshaping Qwen3-30B MoE attention from 32 × 128 to 16 × 256 (identical parameters and FLOPs) sped up end-to-end training, with gains widening at longer context:</p>
-<p>These rules apply for non-quadratic attention as well, notably GDN ablations from Yang et al. 2025 also noted at par or better quality for head dimension 256 for their Gated DeltaNet Attention.</p>
-<p>XLA compiles each program for exact tensor shapes, so every buffer has a fixed address and every loop a known trip count, and a new shape means a recompilation and a host stall. What about dynamic shapes? Dynamic workloads fit this model: the trick is to separate the shape of a buffer from the extent of the data inside it.</p>
-<p>Instead of padding to the largest group or the longest sequence, we keep the buffers at fixed shapes (tokens sorted by expert and padded only at the tail, the KV cache as a fixed pool of pages) and describe the ragged structure with a few small integer arrays (group sizes and offsets; KV lengths, the page table, cumulative query lengths). Pallas copies these into the TensorCore's scalar memory before the grid starts (PrefetchScalarGridSpec), and the kernel reads them to choose the next tile and bound its loops, with a mask covering a tile that straddles a group boundary or a partly filled last page. The data dependence becomes an address and a trip count instead of a shape, so the compiled program is the same for every routing and every batch composition and the kernel runs at the unpadded FLOP count.</p>
-<p>Standard EP dispatches every routed token at full d_model width, making EP + FSDP slower than plain FSDP in our Ironwood benchmarks. LatentMoE projects routed tokens from d_model down to latent width ℓ (d/ℓ ≈ 2–4×) before dispatch, executes experts in latent space, and projects back up after combine (introduced by Nemotron 3 and adopted by 962B MAI-Base-1 and 2.8T Kimi K3):</p>
-<p>Measured: On a 30B / 128-expert MoE, an ℓ = 768 (2.67×) LatentMoE cut on-device permute time 2.8×, lifted end-to-end training throughput +14% tokens/s (322 vs 270 TFLOP/s/chip, or +19%, since the latent projections add ~5% FLOPs per token; tokens stay ℓ-wide past the down-projection, so on-device permute and combine shrink alongside EP all-to-all), and freed ~25 GB/device of activation HBM when remat checkpoints were anchored on the compressed latent. While current MoE recipes in tpu-recipes run FSDP (+ TP), LatentMoE + FP8 dispatch makes EP roofline-viable when per-device batch is too small to hide FSDP weight all-gathers. Under both FSDP and EP, avoid over-fragmenting experts: small tokens × K / N group sizes starve MXU tiles.</p>
-<p>When candidate MoE layouts match on quality, pick the one with higher compute intensity at a similar active-parameter budget. A larger shared expert (wider d_shared) shifts work into dense, communication-free GEMMs that overlap EP dispatch/combine in training and amortize weight reads across the decode batch. Fewer, wider routed experts (halving N and K while doubling d_ff at fixed sparsity K/N) cut dispatch traffic in half and double per-expert GEMM fill. Optimal (N, K) grows with model size, and over-coarsening hurts routing diversity. Ablate expert granularity and the shared-to-routed split at your target scale rather than copying GPU co-designed models, since the TPU optimum is more shared-heavy.</p>
-<p>Measured: On a 63B LatentMoE (ℓ = 768, K/N = 1/32, 8K context, 512 TPU v7x chips at EP = 128), halving (N, K) from (512, 16) to (256, 8) while doubling d_ff and the shared expert lifted training throughput +57% tok/s and held lower loss across 120.8B tokens:</p>
-<p>Low-concurrency decode streams model weights every token (~300 concurrent tokens per weight shard are needed in dense FP8 to reach compute roofline). Combine two architectural levers with explicit concurrency sizing:</p>
-<p>Norms, activations, masking, routing math and quantization scale applies run on the Vector Processing Unit (VPU), which is roughly two orders of magnitude below the MXU in throughput and executes in sequence with the matmuls unless XLA fuses it into an adjacent GEMM or we move it off the TensorCore. Therefore we drop reshapes and transposes that carry no quality, standardize on fusable RMSNorm and SwiGLU so the elementwise work folds into the neighbouring GEMM, and offload the MoE sort, gather and scatter to the SparseCore.</p>
-<p>Note that fused VPU work is free only while its cycle count fits inside the MXU window it is fused into. A quick illustration of this concept is block-scaled fp8 GEMM.</p>
-<p>With a scale per block of B elements along the contraction axis, the MXU emits one partial sum per output element per block and the VPU rescales each one (about three vector ops), so per output element the MXU does 2K flops and the VPU does 3·ceil(K/B) ops. The rescale hides when B ≥ 1.5 × r_mxu / r_vpu, which on v7x (fp8 peak 4,614 TFLOPS against a 19.2 TFLOPS vector peak, a ratio near 240) puts the threshold near 340. In simulation on a DeepSeek-V3 expert shape, block 512 runs at the per-tensor time, block 256 is VPU-bound at 1.2x and block 128 at 2.4x. Achieved MXU efficiency is lower than peak, which lowers the effective ratio and can make the smaller blocks workable; the way to decide is to measure the GEMM at each block instead of using peak ratio. This threshold is specific to Ironwood. TPU 8t is designed with specialized support for scaling so quantization for MXFP4 and MXFP8 formats has no overhead. Re-measure the block-size threshold there instead of reusing 340. The rule itself carries forward: keep vector work hidden inside a matmul window.</p>
-<p>For workloads dominated by BF16-sensitive matmuls (most notably long-context quadratic attention where direct FP8 degrades accuracy), native single-pass BF16 leaves MXU capacity unused whenever hardware low-precision MXU throughput exceeds native BF16 throughput by more than the pass count. Use the multi-pass BF16 algorithm to execute BF16-accurate matmuls via multiple passes over the higher-throughput lower-precision MXU pipeline without losing numerical fidelity. This matters more as low-precision throughput pulls ahead of BF16. TPU 8t adds native FP4, which doubles MXU throughput. On Ironwood the FP8 to BF16 ratio is exactly 2:1, so two or more passes cannot beat native BF16.</p>
-<p>Assign communication-heavy parallel axes to the fastest physical links and keep logical mesh factors aligned with torus dimensions:</p>
-<p>Minimum-degree CP matched to kernel trade-offs: All-gather CP is simplest (though its all-gathers can sit exposed) when paired with zigzag load balancing (context_parallel_load_balance in MaxText) so causal masking does not idle tail ranks; Ring CP overlaps collectives but trades off SplashAttention chunk efficiency; Ulysses A2A CP avoids causal skew but exposes all-to-alls and caps at head count.</p>
-<p>Start every project with the quality-safe foundation: 256-aligned dimensions (1), static shapes with dropless routing (2), one parallelism plan mapped to physical links (8), wall-clock ablations on a tuned stack, and published reference targets (both in Measuring what matters below). For MoEs, add LatentMoE (3) after an ablation to cut routing/dispatch traffic and decode weight reads. Then prioritize by bottleneck regime:</p>
-<p>Google engineered TPUs from the ground up as custom ML ASICs to deliver top-tier performance per total cost of ownership (TCO). Unlocking that potential requires bridging the gap between hardware architecture and model design. By standardizing on 256-aligned shapes, leveraging LatentMoE, and mapping parallel axes directly to physical links, engineering teams can maximize TPU efficiency across both training and serving workloads.</p>
-<p>A reference blueprint is only as good as the loop used to validate it. Always evaluate architectural changes in wall-clock time on a tuned software stack rather than paper FLOPs: in our Ironwood benchmarks, pure systems tuning (SparseCore offload, MXU-aligned tiles, and remat tuning) lifted an open 30B MoE from 12% to 23% MFU before any model change, and published Ironwood baselines show 256-aligned MoEs (DeepSeek-V3, Qwen3-235B at 608–630 BF16 TFLOP/s/chip) running at roughly 2× the throughput of unaligned GPT-OSS-120B (330 TFLOP/s/chip). For the 6-signal XProf (profiler=xplane) triage checklist, roofline and HBM budgeting rules, wall-clock ablation methodology, published Ironwood reference targets, and ongoing updates as new TPU generations and kernels land, explore the living diagnostics guide and companion patterns in the open-source AI-Hypercomputer/tpu-codesign repository.</p>
-<p>Bringing Google Antigravity to Your Eclipse IDE!</p>
-<p>Catch token misuse with Agent Anomaly Detection</p>
-<p>Benchmarking MoE Training on Ironwood, Part 2: Pursuing peak performance</p>
+                <p><p class="wp-block-paragraph">This season, adventurous New York Islanders fans looking to grab a bite at UBS Arena can look forward to <a href="https://frontend.d3.nhle.com/islanders/news/ubs-arena-and-delaware-north-unveil-exciting-new-menu-items-for-2026-2027-new-york-islanders-season">a grilled cheese</a> that is easily the year’s most talked-about stadium concession.</p>
+
+
+
+<p class="wp-block-paragraph">The sandwich combines a slab of brie with Nerds Gummy Clusters between two slices of toasted sourdough, creating a sweet, greasy, candy-colored mashup. Fans insist it tastes better than it sounds, but its popularity raises an interesting question: Do these fans like hockey, or are they just here for Nerds?</p>
+
+
+
+<p class="wp-block-paragraph">The sandwich isn’t even an official brand partnership, proof of Gummy Clusters’ pull beyond the candy aisle. Ted Donnelly, the executive chef at UBS Arena, admitted he got the idea after he saw a cheesemonger on social media hand out brie samples topped with Gummy Clusters.</p>
+
+
+
+<p class="wp-block-paragraph">Nerds, the 43-year-old brand known for tiny, pebble-shaped hard candies, has been on a remarkable tear lately. And the vast majority of its growth stems from Gummy Clusters, a deceptively simple combination of crunchy Nerds around a gummy center that hit shelves in August 2020 is now one of the greatest hits in candy history.</p>
+
+
+
+<p class="wp-block-paragraph">Ferrara Candy Company—Nerds’ owner since Nestlé offloaded the brand eight years ago—has taken the brand from less than $50 million in annual sales in 2018 to over $500 million in 2023 and $869 million in 2024. Sales grew another 9% in fiscal 2025, according to Ferrara’s latest <a href="https://www.ferrara.com/us/en/ferrara-candy-company-announces-fy-2025-performance">financial report</a>.</p>
+
+
+
+<figure class="wp-block-image size-large"><img alt="" class="wp-image-91653406" height="1024" src="https://images.fastcompany.com/image/upload/f_webp,q_auto,c_fit,w_1024/wp-cms-2/2026/12/i-1-91640652-nerds-gummy-clusters.jpg" width="1024" /><figcaption class="wp-element-caption">[Image: Ferrara]</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">The Chicago-based company declined to provide newer figures, but Gummy Clusters have in essence turned Nerds’ entire business around, and there is a good chance that Nerds will finally crack a billion dollars in sales for 2026. Ferrara said in 2024 that Gummy Clusters accounted for about 85% of Nerds sales. If still true, this one candy could represent as much as nearly one-fifth of America’s $4.6 billion gummy candy market, according to NielsenIQ estimates.</p>
+
+
+
+<p class="wp-block-paragraph">Meanwhile, Nerds has reclaimed its place as a pop-culture fixture—a perch it held when first launched in the ’80s. Gummy Clusters have won over Kylie Jenner, whose early praise gave the candy its first big boost. Travis Kelce got <a href="https://youtu.be/Zhv7aMcaCKM?si=2Ti0nhFoIhpBp1WJ&amp;t=1224">so worked up</a> talking about them on his <em>New Heights</em> podcast that he used F-bombs. They’ve proven to be a popular Halloween costume, for <a href="https://www.instagram.com/p/DQPiYrKErn3/">people</a> as well as <a href="https://www.instagram.com/p/DQcmHykAR-o">their pets</a>. And Ferrara tells <em>Fast Company</em> that Nerds will be returning to the Super Bowl this February for its fourth-straight ad, extending an ongoing saga of its big goofy red Gummy character.</p>
+
+
+
+<figure class="wp-block-image size-large"><img alt="" class="wp-image-91653400" height="631" src="https://images.fastcompany.com/image/upload/f_webp,q_auto,c_fit,w_1024/wp-cms-2/2026/12/i-6-91640652-nerds-gummy-clusters.jpg" width="1024" /><figcaption class="wp-element-caption">The Nerds Gummy Cluster Brie Grilled Cheese served at NY Islanders games. [Photo: UBS Arena]</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">Over the past several years, Nerds has risen to the top of U.S. non-chocolate candy rankings, overtaking (in order) Life Savers, Jolly Rancher, Starburst, Twizzlers, and, most recently, Skittles. Ferrara—which produces 800 million pounds of candy a year, including Jelly Belly, Lemonhead, Laffy Taffy, Red Hots, Brach’s, and Trolli—says that Gummy Clusters flavors now account for four of the 10 best-selling candies in the category.</p>
+
+
+
+<p class="wp-block-paragraph">(Naturally, the product is also attracting imitators. Last month, Mars <a href="https://www.prnewswire.com/news-releases/skittles-adds-a-satisfying-crunch-to-gummies-with-new-skittles-gummy-crystals-302892880.html">released</a> Skittles Gummy Crystals, which it calls “an innovative twist” on the round fruit-flavored candies featuring “a unique blend of crunchy and gummy textures in one bite.”)</p>
+
+
+
+<p class="wp-block-paragraph">Ferrara is now setting its sights overseas, expanding in Canada (where Gummy Clusters has twice won Product of the Year) and the U.K. (where Nerds has become the fastest-growing candy brand) and entering South Korea, New Zealand, and Mexico.</p>
+
+
+
+<p class="wp-block-paragraph">But the company has even grander plans for Nerds—and <em>Fast Company</em> got the first look. </p>
+
+
+
+<div id="premiumPaywallInsert"></div>
+
+
+
+<p class="wp-block-paragraph">Ferrara says it is preparing to “unleash” the brand beyond the candy aisle, starting with the Nerds characters themselves, who have been given personalities. Take the purple one, for example: It’s now Gurp, an introvert who DJs. And Pip, a social-media influencer obsessed with pink.</p>
+
+
+
+<figure class="wp-block-image size-large"><img alt="" class="wp-image-91653428" height="1024" src="https://images.fastcompany.com/image/upload/f_webp,q_auto,c_fit,w_1024/wp-cms-2/2026/12/03-91640652-nerds-gummy-clusters.jpg" width="1024" /><figcaption class="wp-element-caption">[Image: Ferrara]</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">In interviews in early December, company leaders sketched out plans to expand into ice cream early next year and release collectible toys. Besides getting names and 3D facelifts, the Nerds characters have also moved into a pretty sick shared apartment, complete with a slide, in Nerdsopolis—a world Ferrara created as a backdrop for interactive experiences and ads that launches in December.</p>
+
+
+
+<p class="wp-block-paragraph">The platform marks Ferrara’s biggest attempt yet to turn the well-known Nerds brand into an entertainment franchise, giving a cast of characters that most Americans <em>know</em>, but at the same time don’t really know anything about, a shot at the cult following the candy itself has enjoyed for decades.</p>
+
+
+
+<h2 class="wp-block-heading" id="h-a-surprise-hit">A surprise hit</h2>
+
+
+
+<p class="wp-block-paragraph">The success of Gummy Clusters is all the more striking when you learn even Ferrara never predicted it. “We did internal modeling on what sales could be,” VP of global brands Katie Duffy tells me, “and we <em>way missed</em> the mark.”</p>
+
+
+
+<p class="wp-block-paragraph">Members of the first focus groups in 2019 were, according to <a href="https://www.wsj.com/business/media/nerds-gummy-clusters-candy-halloween-35ae2e2a">some reports</a>, baffled by the gummy-crunchy combination. At the time, Nerds also had the air of a brand past its prime: they were trick-or-treat staples or a Gen X nostalgia purchase.</p>
+
+
+
+<p class="wp-block-paragraph">R&amp;D worked on it for almost two more years. Food scientist Sean Oomens, the product’s inventor, discovered that the best crunch-to-chew ratio was a simple 50-50 split. Normal-sized Nerds were too big; they got replaced by special “baby” pieces. And “Gummy” was inserted, between “Nerds” and “Clusters,” to ensure consumers weren’t fooled into expecting hard candy.</p>
+
+
+
+<figure class="wp-block-image size-large"><img alt="" class="wp-image-91653412" height="1024" src="https://images.fastcompany.com/image/upload/f_webp,q_auto,c_fit,w_1024/wp-cms-2/2026/12/i-4-91640652-nerds-gummy-clusters.jpg" width="1024" /><figcaption class="wp-element-caption">[Image: Ferrara]</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">Ferrara barely advertised the finished product. The company reportedly spent just $700,000 in 2021, the product’s first full year on the market; in years since, Ferrara has allotted as much as $40 million for Nerds <a href="https://www.fastcompany.com/section/marketing" title="Marketing">marketing</a> and promotion. Momentum built nonetheless, from people raving about them, unsolicited, on social media. (“<em>Obsessed</em>,” Kylie Jenner mouthed in her 2021 video to 200 million Instagram followers.)</p>
+
+
+
+<p class="wp-block-paragraph">There is another part of the Nerds origin story that, somehow, almost never comes up when people discuss the brand’s recent good fortunes. But it may help explain why Ferrara believes Nerds should be more than a candy business.</p>
+
+
+
+<p class="wp-block-paragraph">In 1971, Quaker Oats did something unusual for a food company: It financed a Hollywood movie. The film was <em>Willy Wonka &amp; the Chocolate Factory</em>, and Quaker received the rights to sell real Wonka Bars. It formed an entity for this work (Willy Wonka Brands and later, under Nestlé, the Willy Wonka Candy Company), which changed corporate hands several times. It assembled a massive portfolio of sweets that included Pixy Stix, SweeTarts, Fun Dip, Spree, and—in 1983—Nerds.</p>
+
+
+
+<figure class="wp-block-image alignleft size-large"><img alt="" class="wp-image-91653798" height="1254" src="https://images.fastcompany.com/image/upload/f_webp,q_auto,c_fit,w_1024/wp-cms-2/2026/12/i-7-91640652-nerds-gummy-clusters.png" width="1024" /><figcaption class="wp-element-caption">[Image: Courtesy Ferrara]</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">Wonka’s product developers tested Nerds on kids first. They recorded which flavor combos kids liked most, polled them on the “catchy new slang” in school (reportedly, this is why “Nerds” and “Dweebs” emerged as name finalists), and observed how they consumed the candies, which classically come in a two-pack: dual chambers in one small paper box.</p>
+
+
+
+<p class="wp-block-paragraph">Developers found that boys shook the candy straight into their open mouths, while girls diverted them first into their palms. The box’s sliding tabs became a distinctive trait. Robbe Reddinger, cohost of the popular running podcast <em>The Drop</em>, recently <a href="https://robbereddinger.substack.com/p/nerds-gummy-clusters-are-taking-over">recalled</a> how soggy the top would get from “shaking them into my mouth,” dubbing the flaps “portals” to a “whole box of siblings separated at birth—and I would be the one to reunite them! What an honor.”</p>
+
+
+
+<p class="wp-block-paragraph">Nerds was an immediate hit. Described on the box as “Tiny tangy, crunchy candy,” it was little more than hard-panned sugar crystals and dye and chemically not very different from Runts, another Wonka candy.</p>
+
+
+
+<p class="wp-block-paragraph">Both brands, observes food scientist Richard Hartel in <em>Candy Bites: The Science of Sweets</em>, have names that “a small, shy kid might be called by the bullies in grade school.” Young boys especially may have derived a certain pleasure from getting to eat a nerd rather than be one.</p>
+
+
+
+<p class="wp-block-paragraph">Within two years, Nerds had sold more than 250 million boxes—more than the U.S. population—and in 1985, it was named Candy of the Year by the National Candy Wholesalers Association.</p>
+
+
+
+<p class="wp-block-paragraph">In true Wonka style, the brand invented some bizarre offshoots (i.e., Nerds cereal packaged in the same “dual chamber” box) and quickly put the mobility-impaired Nerds characters to work as an army of marketing props. The first big promotion—a 1985 gambit called “Adopt-a-Nerds”—invited fans to mail $6.95 and proof of four Nerds purchases to get a plush stuffed Nerd.</p>
+
+
+
+<p class="wp-block-paragraph">When Nestlé acquired all of the Wonka candy brands in 1988 from its then-owner, Rowntree’s, Nerds was in a position to forge some high-profile partnerships. There was a Nerds Halloween Happy Meal in the ’90s that McDonald’s said was the first to offer candy. Some classic Saturday-morning Nerds TV ads come from this same era. Set inside Wonka’s chocolate factory, they <a href="https://www.youtube.com/watch?v=qgiK4WjtYZU">depicted antics</a> like Oompa-Loompas dancing while mallets crushed sugar blocks into a sea of “tiny, tangy crunchy eatables.”</p>
+
+
+
+<figure class="wp-block-image size-large"><img alt="" class="wp-image-91653417" height="1024" src="https://images.fastcompany.com/image/upload/f_webp,q_auto,c_fit,w_1024/wp-cms-2/2026/12/i-2-91640652-nerds-gummy-clusters.jpg" width="1024" /><figcaption class="wp-element-caption">[Image: Ferrara]</figcaption></figure>
+
+
+
+<h2 class="wp-block-heading" id="h-nerds-unite">&#8220;Nerds Unite!&#8221;</h2>
+
+
+
+<p class="wp-block-paragraph">Kids have famously fickle tastes, and by the 2010s, crunchy candy was out. Kids now wanted their candy chewy: Starburst, Airheads, Sour Patch Kids. The National Confectioners Association identified chewy candy in 2015 as the largest segment of the non-chocolate market. Mintel later reported that the number of new chewy candy products released between 2013 and 2018 rose by 83%. Nerds sales, by contrast, were falling.</p>
+
+
+
+<p class="wp-block-paragraph">Confectionery, meanwhile, was technically Nestlé’s slowest-growing business. And as Making Cents Substack writer Drew Fallon recently <a href="https://drewfallon.substack.com/p/deep-dive-nerds">pointed out</a> in an analysis of Gummy Clusters’ rise, Nerds accounted for only a portion of non-chocolate candy sales, which themselves represented just 1.2% of Nestlé’s total sales—not exactly a magnet for R&amp;D investment.</p>
+
+
+
+<p class="wp-block-paragraph">Nestlé made a series of attempts to revive Nerds’ fortunes, working the candy into Sonic slushies, an immersive Toys “R” Us candy shop, and even an anti-bullying campaign called “<a href="https://www.nestleusa.com/media/pressreleases/nerds_united">Nerds Unite!</a>” featuring Wilmer Valderrama, Nick Cannon, and JoJo that encouraged kids to celebrate things they were “nerdy about.”</p>
+
+
+
+<p class="wp-block-paragraph">And there was another unexpected factor to contend with: Kids used to feel cool crushing tiny little nerds. But now, the word “nerd” was becoming a badge of pride. Nerds were running trillion-dollar tech companies. Every A-list Hollywood actor was suiting up as a comic book superhero. “Gaming” was a bona fide line of work for grownups.</p>
+
+
+
+<p class="wp-block-paragraph">Ironically, Nestlé appears to have arrived at this realization just as it was preparing to divest its U.S. candy division. It had hired creative agency Zeus Jones to address the problem of “the Nerds brand [not keeping] up with the times.”</p>
+
+
+
+<p class="wp-block-paragraph">Recounting its work later, Zeus Jones <a href="https://zeusjones.com/work/nerds-candy">wrote</a> on its blog that it had argued that nerds were kind of cool now, going so far as to declare: “The icons of culture are people like Steve Jobs, Neil deGrasse Tyson, and Mark Zuckerberg.” It pitched Nestlé a line of product ideas that would tap into the “edgier, cooler parts of modern Nerd culture,” such as fizzy drinks, branded merch, and a MAC makeup collaboration.</p>
+
+
+
+<p class="wp-block-paragraph">The flagship idea, dubbed Nerds Gummies, involved gummy rings that looked a lot like Life Savers, but had Nerds suspended inside the chewy part as “inclusions.” Fortunately, that product never made it to market. Those Nerds sounded stuck, with no chance of being unleashed.</p>
+
+
+
+<h2 class="wp-block-heading" id="h-making-nerds-blink">Making Nerds blink</h2>
+
+
+
+<p class="wp-block-paragraph">Once Ferrara got hold of Nerds and started tinkering, the characters became more animated. Wonka Brands had technically brought them <em>to life</em>, but it never gave them a purpose. In a YouTube series released in 2021, they’re off leisurely <a href="https://www.youtube.com/watch?v=gKc3p_Un--U">playing mini-golf</a>, <a href="https://www.youtube.com/watch?v=jkeThYgAct8">exploring outer space</a>, and <a href="https://www.youtube.com/watch?v=ZlF_C6sewgY">doing group origami</a>, even if they still communicate primarily via head bobs and leg jiggles, punctuated by kazoo noises and boing-boing sounds.</p>
+
+
+
+<figure class="wp-block-image size-large"><img alt="" class="wp-image-91653409" height="1024" src="https://images.fastcompany.com/image/upload/f_webp,q_auto,c_fit,w_1024/wp-cms-2/2026/12/06-91640652-nerds-gummy-clusters.jpg" width="1024" /><figcaption class="wp-element-caption">[Image: Ferrara]</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">The Gummy Clusters launch is what forced a serious redesign. More specifically, the soft gummy center did: To advertise Gummy Clusters in the first-ever Super Bowl spot, Ferrara needed a new, non-Nerd player: the red blob Nerds stick to make Gummy Clusters, which for the ad campaign was christened Gummy. The commercial tells fans to “unleash their senses.” In it, pop singer Addison Rae teaches Gummy to dance and, at the end, is shown consuming a bag of Gummy Clusters. “I’m watching him and then I’m eating him,” she&nbsp;<a href="https://people.com/super-bowl-2024-addison-rae-teaches-giant-nerd-gummy-flashdance-nerds-super-bowl-commercial-8559492">explained</a> to&nbsp;<em>People,</em> after the ad became a hit.</p>
+
+
+
+<figure class="wp-block-image size-large"><img alt="" class="wp-image-91653426" height="1024" src="https://images.fastcompany.com/image/upload/f_webp,q_auto,c_fit,w_1024/wp-cms-2/2026/12/07-91640652-nerds-gummy-clusters.jpg" width="1024" /><figcaption class="wp-element-caption">[Image: Ferrara]</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">Making candy dance well enough for the Super Bowl takes work. Framestore, the agency Ferrara hired, spent months creating a 3D gummy character and updating the Nerds to look less like figures clipped from a newspaper comic strip.</p>
+
+
+
+<p class="wp-block-paragraph">The lead character designer, Brian Weisz, who has done similar work for clients such as Disney, spent a good chunk of his time simply getting the Nerds to blink—a basic skill they apparently hadn’t mastered in 40 years. He told me he mulled over Nerds anatomy and their candy shell and made some specific tweaks, and “the Nerds characters can now blink, squint, and emote in ways never seen before.”</p>
+
+
+
+<figure class="wp-block-image size-large"><img alt="" class="wp-image-91653415" height="1024" src="https://images.fastcompany.com/image/upload/f_webp,q_auto,c_fit,w_1024/wp-cms-2/2026/12/i-3-91640652-nerds-gummy-clusters.jpg" width="1024" /><figcaption class="wp-element-caption">[Image: Ferrara]</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">The updated characters returned for Super Bowl ads in 2025 (<a href="https://www.youtube.com/watch?v=nwcZ2dxPUo0">marching with Shaboozey</a> in a musical romp through New Orleans) and 2026 (<a href="https://www.youtube.com/watch?v=tNVJ-E9J8P4">spending a day poolside with Andy Cohen</a>) and hit the red carpet to promote the new Juicy Gummy Clusters. Ferrara won’t discuss what the crew is up to, or with whom, in the upcoming 2027 ad, but I did hear a rumor that a production crew had just traveled to the Southern Hemisphere before Thanksgiving to take advantage of its longer, warmer days.</p>
+
+
+
+<p class="wp-block-paragraph">The first attempt to take Nerds beyond candy, Nerds Unleashed Mystery Cups, launches in January. Priced from $3.49 to $4.99, the sets include a reusable cup filled with the newest Gummy Clusters flavor (Cherry Berry Snowcone), a pack of stickers, a toy featuring Gummy or one of five Nerds characters, and access to Nerdsopolis, an imagined online city. Unlike the chocolate factory fantasyland conjured by previous Nerds owners, the version of Ferrara’s fictional world I got to explore is more prosaic: It has bus stops and rooftop pool parties, a NerdsPlex 10 movie theater showing <em>Nerds Unleashed</em>, and a museum with a “Humans &amp; Nerds Through Time” exhibit.</p>
+
+
+
+<figure class="wp-block-image size-large"><img alt="" class="wp-image-91653419" height="1024" src="https://images.fastcompany.com/image/upload/f_webp,q_auto,c_fit,w_1024/wp-cms-2/2026/12/i-5-91640652-nerds-gummy-clusters.jpg" width="1024" /><figcaption class="wp-element-caption">[Image: Ferrara]</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">Nerds Unleashed is the first major launch overseen by Ferrara executive Guillaume Simon in his new role as global chief growth officer. Simon joined Ferrara from its parent company, Ferrero (the similar names are mere coincidence), maker of the famous Kinder Surprise Eggs—a connection he was quick to point out when we spoke.</p>
+
+
+
+<p class="wp-block-paragraph">“If we don’t propose new experiences, they will get tired,” he acknowledges about modern-day consumers. “This is 2026, and the 2026 trend is the interactive experience.”</p>
+
+
+
+<figure class="wp-block-image size-large"><img alt="" class="wp-image-91653421" height="1024" src="https://images.fastcompany.com/image/upload/f_webp,q_auto,c_fit,w_1024/wp-cms-2/2026/12/01-91640652-nerds-gummy-clusters.jpg" width="1024" /><figcaption class="wp-element-caption">[Image: Ferrara]</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">Senior brand manager Hope Kirk has spent much of the past four years on full-blown toy duty, developing the Nerds’ personalities alongside designers and animators. Turning sugar pebbles, with almost no anatomy to work with, into characters capable of a range of expressions and emotional depth was no small feat.</p>
+
+
+
+<p class="wp-block-paragraph">Kirk never expected to think about Nerd eyes this much: “We discovered how much their eyelids could bring their emotions to life.” Heavier lids could make Gurp look mysterious. A narrower gaze could give Iggy, the green scientist Nerd, a skeptical air. Wide eyes could leave Redd, the “rulebreaker,” looking like he just got caught in the act.</p>
+
+
+
+<figure class="wp-block-image size-large"><img alt="" class="wp-image-91653422" height="1024" src="https://images.fastcompany.com/image/upload/f_webp,q_auto,c_fit,w_1024/wp-cms-2/2026/12/10-91640652-nerds-gummy-clusters_0eb2c0.jpg" width="1024" /><figcaption class="wp-element-caption">[Image: Ferrara]</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">Before the 2024 Super Bowl ad, Kirk’s novelties team showed Nerds character mockups to focus-group families “with no names or details on them—just to get a reaction,” she says. Families immediately asked what their names, birthdays, and personalities were. Funnier still, when her team returned, excited to share the personalities, families pushed for “more edge” and asked what their flaws were. These new Nerds needed neuroses! Kirk describes it as their “a-ha moment”: “Nerds aren’t perfect, just like, you know, people aren’t perfect.”</p>
+
+
+
+<h2 class="wp-block-heading" id="h-for-athletes-thieves-and-ice-cream-lovers">For athletes, thieves, and ice cream lovers</h2>
+
+
+
+<p class="wp-block-paragraph">In addition to moviegoers and airport travelers, Gummy Clusters have gained traction with another, surprising demographic: endurance athletes. Many say they prefer the candy over less-tasty energy gels. Meanwhile, at a Sunoco in Connecticut, a couple of thieves <a href="https://www.bristolpress.com/news/nerds-restocks-gas-station-s-candy-after-a-smash-and-grab/article_a7e10d3e-ed39-11ee-a637-6b2bb7058a4a.html">broke in</a> and stole cigarettes, lottery tickets—and all of the Gummy Clusters. Ferrara VP Katie Duffy says that Nerds’ latest household penetration rate has reached 43%, meaning that 4 in every 10 U.S. households have purchased a Nerds product.</p>
+
+
+
+<p class="wp-block-paragraph">All this success has led Ferrara to expand its manufacturing capacity. In April, the company <a href="https://www.ferrara.com/us/en/ferrara-candy-company-selects-orangeburg-county-new-manufacturing-site">announced</a> it was building a new 750,000-square-foot factory in Orangeburg, South Carolina, at a cost of $675 million, to ramp up production for Gummy Clusters and 40 other candy brands, with construction is scheduled to begin in 2029.</p>
+
+
+
+<figure class="wp-block-image size-large"><img alt="" class="wp-image-91653799" height="599" src="https://images.fastcompany.com/image/upload/f_webp,q_auto,c_fit,w_1024/wp-cms-2/2026/12/i-8-91640652-nerds-gummy-clusters.jpg" width="1024" /><figcaption class="wp-element-caption">[Image: Ferrara]</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">Soon, Nerds will appear in freezer aisles. News of Nerds ice cream leaked in October, spreading quickly across the online influencer-sphere before Ferrara could do its own announcement, much to its dismay. But the forthcoming treat, called Crunch Pop, is already highly anticipated among fans. It has a three-layer structure reminiscent of Juicy Gummy Clusters: a Nerds-coated exterior, a creamy filling, and a strawberry gummy center. The two inaugural flavors, Very Berry and Rainbow, are expected to reach stores in January 2027, the company says.</p>
+
+
+
+<p class="wp-block-paragraph">“Multi-sensorial candy” has emerged as a Ferrara buzzword. I heard it repeatedly in conversations, used to describe the interplay of contrasting textures and tastes that Gummy Clusters helped popularize.</p>
+
+
+
+<p class="wp-block-paragraph">The company is wasting little time applying the formula to other legacy brands in need of a refresh. Recent launches include SweeTarts Gummies, Spree Freeze Dried, and Lemonhead Ropes—which have enjoyed a viral following of their own on <a href="https://www.fastcompany.com/section/tiktok" title="TikTok">TikTok</a>. And if the new textures catch on, who knows? Maybe Lemonheads will get their own grilled cheese sandwich.</p></p>
                 <p style="margin-top: 25px;">
-                    <a href="https://developers.googleblog.com/tpu-model-design-considerations-and-optimization-guide/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.fastcompany.com/91640652/nerds-gummy-clusters-explosive-growth-candy-ferrara-willy-wonka-nestle-super-bowl" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
