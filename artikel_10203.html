@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Unlocking Stable On-Policy RL on TPU with Bitwise-Zero Train–Inference Mismatch</title>
+    <title>China’s ‘scientific’ satellite reportedly tried to shoot down a ground-launched missile with a projectile shot from space</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_10203.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,48 +15,58 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Unlocking Stable On-Policy RL on TPU with Bitwise-Zero Train–Inference Mismatch</h1>
+        <h1>China’s ‘scientific’ satellite reportedly tried to shoot down a ground-launched missile with a projectile shot from space</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-06</p>
         
         <div class="article-body">
-            <img src="https://storage.googleapis.com/gweb-developer-goog-blog-assets/images/zero_tim_tpu_blog_header_1600x900.2e16d0ba.fill-1200x600.png" alt="Unlocking Stable On-Policy RL on TPU with Bitwise-Zero Train–Inference Mismatch" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://cdn.mos.cms.futurecdn.net/5qbfixxoZHP7PinekFtUCA-1920-80.png" alt="China’s ‘scientific’ satellite reportedly tried to shoot down a ground-launched missile with a projectile shot from space" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://storage.googleapis.com/gweb-developer-goog-blog-assets/images/zero_tim_tpu_blog_header_1600x900.2e16d0ba.fill-1200x600.png" alt="Unlocking Stable On-Policy RL on TPU with Bitwise-Zero Train–Inference Mismatch" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://cdn.mos.cms.futurecdn.net/5qbfixxoZHP7PinekFtUCA-1920-80.png" alt="China’s ‘scientific’ satellite reportedly tried to shoot down a ground-launched missile with a projectile shot from space" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Reinforcement learning (RL) for large language models is notoriously sensitive to numerical instability: even tiny discrepancies between rollout generation and gradient updates can destabilize training or stall convergence. In LLM RL, the model serves as the policy, π(action | previous tokens), and true on-policy learning requires every action in an update to be generated and evaluated by that exact same policy. While a synchronous loop ensures each rollout batch is scored using the same weights that generated it, a critical numerical requirement remains: the sampler and trainer must evaluate that policy identically.</p>
-<p>In practice, production RL stacks run sampling and training through separate, specialized execution paths. The sampler chooses each action token during incremental decoding and records its behavior logprob. The trainer evaluates the same token in batched forward-backward passes to compute its current logprob and gradients. Under the same weights, these differing execution paths can still assign different logprobs to the same token and context. The training schedule is on-policy, but the numerical execution has introduced a hidden off-policy gap that compounds over multi-turn trajectories.</p>
-<p>Our zero train–inference mismatch (Zero-TIM) implementation, developed in Tunix and verified at multi-host scale across 64 TPU v5p chips (DP8×TP8), closes this numerical gap. At the same weights, the sampler and trainer assign bitwise-identical logprobs to the same action and token history—bringing state-of-the-art, true on-policy stability to TPU RL training.</p>
-<p>A reduction is a tree of floating-point additions. Floating-point addition is not associative, so changing the tree changes where rounding occurs. The effect is easier to expose in bfloat16, which retains less precision than float32.</p>
-<p>The following bfloat16 example isolates the effect of reduction order:</p>
-<p>The same issue appears in model reductions: matrix products accumulate partial sums, normalization computes statistics, and tensor-parallel shards combine partial outputs. In our original stack, sampler decode and trainer forward used different token-array shapes and forward implementations. JAX specializes computations to their input shapes, and the training forward also runs inside a differentiated program.</p>
-<p>Across these paths, reduction order and intermediate precision were not consistently aligned. Floating-point rounding turned those arithmetic differences into different logprob bits. The weights and model equations were identical; the arithmetic was not.</p>
-<p>The contract is simple: across sampler decode, serving prefill, and trainer forward, all three paths must produce bitwise-identical logprobs for every sampled action—comparing raw floating-point bytes under the same rollout weights, token history, and sampling settings, with zero rounding or tolerance.</p>
-<p>Why three paths instead of two? In a decoupled RL stack, a direct sampler–trainer disagreement shows that a numerical gap exists, but not where it enters. Introducing serving prefill as a middle checkpoint turns alignment into a systematic two-step diagnostic that any RL stack can adopt:</p>
-<p>Sampler decode vs. prefill verifies that the serving engine agrees with itself between incremental token generation and full-sequence re-scoring, while prefill vs. trainer verifies that the serving and training engines agree across compilation and differentiation boundaries.</p>
-<p>Achieving Zero-TIM does not require merging the sampler and trainer into a single monolithic engine. Instead, we use a generalizable four-part recipe that bridges separate serving and training pipelines across multi-host TPU meshes: locking within-shard kernel accumulation, ordering cross-shard reductions, standardizing the logprob scoring tail, and wrapping serving kernels with custom differentiation rules.</p>
-<p>Inside each tensor-parallel rank, batch-invariant Pallas kernels control accumulation order and intermediate precision. Projection kernels traverse fixed contraction blocks in order, keeping the reduction blocking independent of token-row count. Partial products accumulate in float32, with explicit output casts.</p>
-<p>The production kernel initializes its scratch accumulator before the tile traversal, then applies this core to each tile:</p>
-<p>The next tile continues from the float32 accumulator, not the cast output. This construction covers the attention and MLP projections and the LM head. Dedicated kernels fix RMSNorm reductions and SwiGLU’s intermediate casts. The existing Pallas paged-attention forward is retained.</p>
-<p>For row-parallel projections, each tensor-parallel rank produces a partial output. We separate communication from addition: ppermute transports the partials, then every rank adds them in the same source-rank order.</p>
-<p>The reduction order is explicit in the program rather than selected by a collective implementation.</p>
-<p>Alignment must extend beyond model logits to the probability of the sampled action. Decode, prefill, and trainer apply matching sampling transforms, use the same fixed Pallas log-softmax construction, and select the recorded action token.</p>
-<p>Prefill and trainer score the action generated during rollout rather than choosing another action. We also preserve sampled token IDs across environment turns so that every path evaluates the same token history.</p>
-<p>The trainer reuses the serving prefill computation. Custom vector–Jacobian products retain the serving kernels for forward evaluation and provide their backward rules. The matmul example shows this separation:</p>
-<p>The differentiable replica mirrors the kernel’s accumulation and casts, but is used only to construct the pullback. Forward values still come from the serving Pallas kernel.</p>
-<p>Training places that forward inside a differentiated JAX program. We pass --xla_allow_excess_precision=false through XLA_FLAGS to the compiler process, constraining excess intermediate precision in the operations surrounding the Pallas kernels.</p>
-<p>Long trajectories are evaluated in fixed-size chunks, carrying the paged KV cache forward. All action logprobs feed the complete train-batch RL loss. The reverse pass propagates gradients through those cache connections and combines parameter-gradient contributions before the optimizer update.</p>
-<p>Across the AI systems community, eliminating train–inference mismatch has rapidly become a state-of-the-art requirement for stabilizing large-scale RL convergence. Recent open-source efforts—including vLLM with TorchTitan and RadixArk/LMSys Miles—have demonstrated how batch-invariant kernels and bitwise numerical alignment prevent off-policy drift during policy optimization.</p>
-<p>Our work delivers an open-source, modular JAX/XLA and Pallas implementation of this contract for TPU in Tunix. Verified across a multi-host 64 TPU v5p (DP8×TP8) mesh, these kernel and collective patterns provide a reusable blueprint that teams can adopt to achieve bit-exact on-policy RL across distributed JAX/TPU stacks.</p>
-<p>To benchmark our TPU kernels, we run a 200-step numerical verification test on the synthetic FrozenLake environment using a public Qwen3-8B checkpoint as a baseline test case using 64 TPU v5p chips with a DP8×TP8 mesh. The recipe uses a GSPO-token loss with leave-one-out advantages. We compare Standard training with trainer-old logprobs and no additional sampler correction, token-level truncated importance sampling (TIS), and Zero-TIM.</p>
-<p>The Zero-TIM configuration also uses token-in/token-out (TiTO) handling to preserve sampled token IDs across environment turns. The comparison runs retain their existing tokenization paths.</p>
-<p>Zero-TIM records zero mean absolute sampler–trainer logprob difference at every logged step in this window, while its training solve rate increases. Standard and TIS retain nonzero differences: TIS adjusts their contribution to the update without removing the underlying mismatch. Zero-TIM reaches higher observed solve rates in these runs.</p>
-<p>We developed Zero-TIM prototype as part of Tunix, Google's open-source, JAX-native library for LLM RL and post-training on Cloud TPU. The kernel patterns and three-way verification contract are modular by design—making them straightforward to adopt across existing multi-host JAX/TPU serving and training pipelines—and we are actively extending support to linear-attention and Mixture-of-Experts (MoE) architectures.</p>
-<p>Bringing Google Antigravity to Your Eclipse IDE!</p>
-<p>Catch token misuse with Agent Anomaly Detection</p>
-<p>Multi-Turn Agentic Reinforcement Learning with Tunix and Gemma 4 on Google TPUs</p>
-<p>Securing Your Agents: A Hands-On Guide to Agent Anomaly Detection</p>
+                <p>Join for quick access. Enter your email below and we'll send confirmation plus sign you up to our newsletter.</p>
+<p>Get started with free access to reviews, badges and discussions.</p>
+<p>Unlock exclusive tools and insights for enthusiasts who want more.</p>
+<p>Access Bench, Roadmaps, deep analysis and other exclusive tools.</p>
+<p>Dive into our proprietary testing data and compare hardware with detailed benchmarks.</p>
+<p>Go beyond the headlines with expert reporting on the hardware industry.</p>
+<p>Track upcoming CPUs, GPUs and tech releases before they arrive.</p>
+<p>In-depth features, interviews and insider stories from the world of hardware.</p>
+<p>Expert insights and analysis delivered to your inbox.</p>
+<p>Dive into our proprietary testing data and compare hardware with detailed benchmarks.</p>
+<p>Go beyond the headlines with expert reporting on the hardware industry.</p>
+<p>Track upcoming CPUs, GPUs and tech releases before they arrive.</p>
+<p>In-depth features, interviews and insider stories from the world of hardware.</p>
+<p>Expert insights and analysis delivered to your inbox.</p>
+<p>Keep exploring and earning more as a member.</p>
+<p>Reviews, benchmarks, and updates on current GPUs.</p>
+<p>Join for quick access. Enter your email below and we'll send confirmation plus sign you up to our newsletter.</p>
+<p>Get Tom's Hardware's best news and in-depth reviews, straight to your inbox.</p>
+<p>Unlock instant access to exclusive member features.</p>
+<p>Get full access to premium articles, exclusive features and a growing list of member rewards.</p>
+<p>It remains unclear if the Shiyan-33 space-based interceptor demonstration was successful.</p>
+<p>When you purchase through links on our site, we may earn an affiliate commission. Here’s how it works.</p>
+<p>Multiple sources say that China’s Shiyan-33 satellite, which it claims is designed for “scientific experiments related to space environment exploration,” attempted to shoot down a missile that was launched from Earth. Reuters reports that it remains unknown where the missile was launched from and whether the demonstration was successful, as missions like this are often described as hitting a bullet with a bullet, both traveling at several times the speed of sound, while shooting from two different moving platforms. Regardless of the outcome, the exercise likely gave the Chinese valuable data to improve their capabilities.</p>
+<p>New reporting from @Reuters says China’s SHIYAN-33 satellite fired a projectile from orbit in an October attempt to intercept a missile launched from Earth.
+“China is moving fast in space, and we need to move faster. Knowing where a satellite is in orbit is no longer enough. We need to understand what it’s capable of and recognize changes in its behavior early enough to act. The U.S. has an incredibly capable commercial space industry that can help address this challenge today. We need to take full advantage of it.“—Dan Smoot, Vantor CEO
+Our on-orbit images of SHIYAN-33 show the detail commercial space intelligence can bring to that challenge.
+Our August and November collections, taken before and after the reported test, reveal gimballed, or steerable, thrusters that make SHIYAN-33 highly maneuverable. That maneuverability is an important consideration in assessing the spacecraft’s capabilities and potential behavior in orbit.
+The images also reveal solar panels, star trackers and insulation on the back of a fixed antenna, which indicates a temperature-sensitive component. These details help analysts estimate power-generating capacity, better understand the spacecraft’s design, and how it determines its orientation.
+Alongside government capabilities, commercial intelligence helps close blind spots in orbit and gives operators evidence to assess potential threats and decide what to do next.
+Read the Reuters story: https://t.co/Pzm8ELRv6SDecember 4, 2026</p>
+<p>While not a direct confirmation, these sources corroborate the report that China is testing space-based kinetic weapons. This, alongside the rumors that Russia is preparing to launch a nuclear-armed satellite capable of destroying every low-Earth orbit satellite, is showing that we’re now entering a new era of the space race — this time featuring weapons. The U.S. is also working on its own “Golden Dome” project, which the Department of War envisioned as a “layered defense architecture designed to protect the United States from complex ballistic, hypersonic, and cruise missiles, as well as advanced aerial threats,” using space-based sensor networks, while the White House directed the Secretary of Defense to plan for the “development and deployment of proliferated space-based interceptors capable of boost-phase intercept.”</p>
+<p>The 1967 Outer Space Treaty, which Beijing, Moscow, and Washington signed, specifically prohibits putting nuclear weapons and other weapons of mass destruction in orbit and bans building military installations, testing any weapon, and conducting military maneuvers on celestial bodies. But even if China acknowledges that the Shiyan-33 was indeed used for intercepting a missile, it does not necessarily violate the treaty, to which it is also a signatory, because there is no public indication that it used a nuclear weapon, and that weapon testing is only prohibited on celestial bodies, like the Moon, and not necessarily in Earth orbit.</p>
+<p>Even though President Donald Trump said, “We test weapons in space. We’re leading in space right now,” when asked about the alleged space interception, some U.S. officials are alarmed by the development. They say this technology threatens American satellites because if it can shoot missiles and rockets from the ground, it could also potentially shoot spacecraft orbiting Earth, calling it a “system of many targets.” Nevertheless, analysts say that the system isn’t a major security concern, at least for now.</p>
+<p>“We have a long ways to go before they’re holding the whole planet hostage from getting off Earth,” Chief Director of Space Security and Stability Victoria Samson of the Secure World Foundation told Reuters. “They run into the same problems that we’ll run into with Golden Dome — the Earth moves. If you really want to target any place on Earth, you’ll have to have thousands and thousands of interceptors.”</p>
+<p>Download the Tom's Hardware app for up-to-the-minute updates on iOS and Android. Also follow Tom's Hardware on Google News, or add us as a preferred source, to get our latest news, analysis, & reviews in your feeds.</p>
+<p>Get Tom's Hardware's best news and in-depth reviews, straight to your inbox.</p>
+<p>Jowi Morales is a tech enthusiast with years of experience working in the industry. He’s been writing with several tech publications since 2021, where he’s been interested in tech hardware and consumer electronics.</p>
+<p>Tom's Hardware is part of Future US Inc, an international media group and leading digital publisher. Visit our corporate site.</p>
+<p>©
+Future US, Inc. Full 7th Floor, 130 West 42nd Street,
+New York,
+NY 10036.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://developers.googleblog.com/unlocking-stable-on-policy-rl-on-tpu-with-bitwise-zero-traininference-mismatch/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.tomshardware.com/tech-industry/space/chinas-scientific-satellite-reportedly-tried-to-shoot-down-a-ground-launched-missile-with-a-projectile-shot-from-space-attempted-a-bullet-hitting-a-bullet-missile-intercept-from-orbit-u-s-officials-call-it-a-system-of-many-targets" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

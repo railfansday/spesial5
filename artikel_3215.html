@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Investigating Phantom Memory in Kubernetes</title>
+    <title>9to5Mac Daily: December 2, 2026 – Spotify Wrapped, more</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_3215.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,60 +15,21 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Investigating Phantom Memory in Kubernetes</h1>
+        <h1>9to5Mac Daily: December 2, 2026 – Spotify Wrapped, more</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-06</p>
         
         <div class="article-body">
-            <img src="https://hatchet.run/og/blog/kubernetes-phantom-memory.png" alt="Investigating Phantom Memory in Kubernetes" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://9to5mac.com/wp-content/uploads/sites/6/2021/12/9to5Mac-Daily-art-lead.jpg?quality=82&amp;strip=all&amp;resize=1200,628" alt="9to5Mac Daily: December 2, 2026 – Spotify Wrapped, more" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://hatchet.run/og/blog/kubernetes-phantom-memory.png" alt="Investigating Phantom Memory in Kubernetes" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://9to5mac.com/wp-content/uploads/sites/6/2021/12/9to5Mac-Daily-art-lead.jpg?quality=82&strip=all&resize=1200,628" alt="9to5Mac Daily: December 2, 2026 – Spotify Wrapped, more" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Did Kubernetes wake me up in the middle of the night just to lie to me? An investigation.</p>
-<p>At three o’clock in the morning, my phone rang. It was a thundering sound, best described as European ambulance. Half-asleep, I groaned, knowing exactly what that sound meant. There was a production incident.</p>
-<p>Soon, I was running through my standard (informal) list of ‘production incident’ questions:</p>
-<p>That particular incident originated from a repeated, critical alert: High memory usage of controller pods. Not good. According to kube-state-metrics and kubectl top, we were on the brink of OOM’ing. Really not good!</p>
-<p>It usually takes just a few minutes of digging to track down the source of a memory spike, but this time, a quick look at pprof told me… nothing. The heap was flat at 3 MiB, but Kubernetes showed more than 400 MiB. Evidently, nothing our app was doing would explain the number Kubernetes was so mad about. Since I’d never seen this behavior before, I wasn’t sure what Kubernetes was even measuring.</p>
-<p>Cut to an hour later, with the help of cgroups and a full tour of how the kubelet counts memory, I figured it out. TL;DR, nothing ended up crashing, but the incident uncovered interesting findings on what our autoscaler spends money on, what wakes up Hatchet’s on-call engineer, and what Kubernetes uses in deciding whether to kill a pod, so I figured I’d write it up.</p>
-<p>After some more digging through pprof profiles, there was some interesting behavior in the alloc_space sample. This sample, which measures the total amount of memory allocated since the start of the program, pointed straight at one workload.</p>
-<p>That workload had allocated nearly a third of every byte since the program’s start. Our controller writes batches of data to temporary files before offloading it to S3 for cold storage.</p>
-<p>Meanwhile, the pod kept climbing towards its limit, and the alerts kept resolving on their own after I triggered our vertical pod autoscaler. The process inside looked fine. Since the issue seemed unrelated to production, I decided then to rebuild the workload on my laptop.</p>
-<p>I wrote a simple Go program to mirror the behavior of the workload in question. The program creates temporary files and immediately removes them. The result is the same high churn of temp files we see in production. The hot loop is as follows:</p>
-<p>I ran this with 8 goroutines in a distroless container with 4 KiB payloads and at steady state, there are zero such files on disk.</p>
-<p>Here’s the pod running in a kind cluster on my MacBook with a 512 MiB memory limit. kubectl top reports it climbing towards the set limit:</p>
-<p>I used runtime.ReadMemStats, the Go runtime’s own view of its heap, plus the process RSS from /proc/self/status to see what memory looks like inside the container:</p>
-<p>Go’s heap allocations report between 2–3 MiB and the resident set of the process is about 15 MiB even as the workload does over 100k operations per second. Going by these numbers, the app is in a healthy state. Yet kubectl top says 409Mi, climbing towards the limit.</p>
-<p>At this point, I understood that the Go runtime might not be able to help me further. It was time to ask the Linux kernel’s cgroups for more information.</p>
-<p>Control groups, or cgroups for short, are how Linux groups processes so their resource usage can
-be limited and measured. Kubernetes depends on them to enforce a pod’s memory limit.</p>
-<p>Control groups, or cgroups for short, are how Linux groups processes so their resource usage can
-be limited and measured. Kubernetes depends on them to enforce a pod’s memory limit.</p>
-<p>The container’s memory cgroup exposes plaintext files under /sys/fs/cgroup. To access this, you don’t need any special mounts or privileges. A simple cat of the files under this directory will give you all the information you need.</p>
-<p>To make sense of the files exposed in these files, since cgroups are versioned, I first needed to check which version my node’s Linux kernel was running:</p>
-<p>If it supports cgroup v2, I’d see something like:</p>
-<p>Note: our nodes run cgroup v2, so that’s what the rest of this post uses.</p>
-<p>To get the cgroup memory usage information, I added a second reader alongside the ReadMemStats call:</p>
-<p>That’s pretty much the entire trick. Once I printed these fields along with the Go runtime’s memory stats, the problem showed up immediately.</p>
-<p>The slab is the allocator the Linux kernel uses for its own bookkeeping objects. Two of those matter here:</p>
-<p>When you use Go’s os.CreateTemp on Linux, it creates a new dentry and a new inode. os.Remove unlinks the file but the kernel doesn’t immediately free the associated dcache / icache entries. They go to a reclaimable slab list and sit there as warm cache. From the kernel’s point of view caching metadata is good since it makes the next lookup fast and cheap. What it didn’t know, in this particular case, was that I was never going to ask for file batch-h47ch37 again.</p>
-<p>At 100k+ files per second, our workload was creating dentries and inodes faster than the kernel reclaimed them. The slab kept growing until memory pressure forced it back down.</p>
-<p>I confirmed it by dropping the caches on the node:</p>
-<p>None of this was the process’s memory. The kernel allocated it on the slab for its own caches. The only way my program found it was by reading the cgroup files directly.</p>
-<p>Another realization was that kernel memory allocated on behalf of a cgroup is billed to that cgroup. That seems unfair until you consider the alternative: if it weren’t the case then a container could exhaust a node’s kernel memory for free.</p>
-<p>This is what our alerts and autoscaler had been reacting to. There were zero restarts and zero OOM kills. The container was completely healthy, but kubectl top indicated that it was nearing the memory limit. That’s what led our internal alerts to fire, a phantom memory tax.</p>
-<p>From a quick search online, I realized I wasn’t the first to experience this. An ipmi_exporter issue documents the same failure.</p>
-<p>I was able to trace my way to find the missing memory. But I was still not sure why kubectl top counted it.</p>
-<p>kubectl top queries the metrics.k8s.io Kubernetes API to read pod_memory_working_set_bytes. This metric shows the amount of memory a container is using. The way it gets this information is through a multi-step aggregation pipeline which includes cAdvisor all the way up to metrics-server.</p>
-<p>Everything else counts, including the slab that held our dentries and inodes.</p>
-<p>Kubernetes uses this value for its eviction mechanism as well as to decide when to OOM containers.</p>
-<p>I found an upstream issue for this, from March 2017 with 140+ comments as of writing this post. The title is itself a question—“kubelet counts active page cache against memory.available (maybe it shouldn’t?)” Nine years later, it’s still open.</p>
-<p>Obviously, I went back to sleep. But before doing so, I fixed the alert to use the ratio rss / request to measure when a pod is outgrowing its requested memory and working_set / limit to measure when a pod is on the brink of OOM’ing.</p>
-<p>In summary, if Kubernetes is blowing up but your app looks fine, here are the three steps I suggest you follow to check what’s going on:</p>
-<p>I hope this helps future first responders.</p>
-<p>Mohammed Nafees Founding Engineer · Hatchet</p>
-<p>Nafees is a founding engineer at Hatchet, where he works on product growth and engineering. He is passionate about open source and low level systems programming.</p>
-<p>Distributed systems, workflow engines and developer tools, when we publish.</p>
+                <p>Listen to a recap of the top stories of the day from 9to5Mac. 9to5Mac Daily is available on iTunes and Apple’s Podcasts app, Stitcher, TuneIn, Google Play, or through our dedicated RSS feed for Overcast and other podcast players.</p>
+<p>Sponsored by Backblaze: Backup you can rely on. Save 20% with code 9to5daily.</p>
+<p>FTC: We use income earning auto affiliate links. More.</p>
+<p>Check out 9to5Mac on YouTube for more Apple news:</p>
+<p>9to5Mac Daily Podcast. A recap of the top storie…</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://hatchet.run/blog/kubernetes-phantom-memory" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://9to5mac.com/2026/12/02/daily-december-2-2026/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

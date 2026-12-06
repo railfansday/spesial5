@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>How to Trace Every Request Through Your Node.js Logs with AsyncLocalStorage</title>
+    <title>Got a scary IRS notice? Here’s what to do</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_10255.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,41 +15,195 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>How to Trace Every Request Through Your Node.js Logs with AsyncLocalStorage</h1>
+        <h1>Got a scary IRS notice? Here’s what to do</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-06</p>
         
         <div class="article-body">
-            <img src="https://uploads.sitepoint.com/wp-content/uploads/medium_als_featured_af52359d60.png" alt="How to Trace Every Request Through Your Node.js Logs with AsyncLocalStorage" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://uploads.sitepoint.com/wp-content/uploads/medium_als_featured_af52359d60.png" alt="How to Trace Every Request Through Your Node.js Logs with AsyncLocalStorage" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            
+            
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Stay up to date with AI tools, model releases, and developer workflows that matter.</p>
-<p>A Node.js API handles many requests at once on a single thread. That's what makes it fast, and it's also what makes its logs hard to read. When two customers load their order history at the same moment, the log looks like this:</p>
-<p>Which request finished line belongs to which customer? Here you can guess from the timings. In production, with a few hundred requests per second and an error somewhere in the middle, you can't.</p>
-<p>The standard fix is a request ID: a unique value attached to every log line a request produces. The hard part is getting that ID into every line without passing req through every function in your codebase. Node.js has a built-in tool for exactly this, AsyncLocalStorage.</p>
-<p>In this tutorial we'll build request-scoped logging for an Express 5 API with PostgreSQL and the Pino logger. Every log line will carry the request's ID automatically, including lines written deep inside service code that never sees the request object. We'll also accept IDs from upstream services, including the W3C traceparent header, and look at the few places where the context gets lost.</p>
-<p>If you've read about the JavaScript event loop, you know that an await splits a function into pieces that run at different times, interleaved with pieces of other requests. A global variable can't hold "the current request", because by the time the second piece runs, another request may have overwritten it.</p>
-<p>AsyncLocalStorage solves this. You call run(store, fn), and for the rest of fn, including every await, timer and promise that it starts, getStore() returns that same store. Two requests running run() with different stores never see each other's values, even though they share one thread. It has been stable since Node.js 16.4, and it's the same mechanism that tracing libraries such as OpenTelemetry use internally.</p>
-<p>Start an ES module project with Express 5, node-postgres and Pino:</p>
-<p>One AsyncLocalStorage instance for the whole app, exported so the middleware can write to it and anything else can read from it. currentContext() returns an empty object outside a request, for example during startup, so callers never have to check for undefined.</p>
-<p>Pino's mixin option is the key piece. Pino calls it every time a line is written and merges the returned object into that line. Because the function reads from AsyncLocalStorage, every logger.info() call anywhere in the codebase picks up the ID of whichever request is running at that moment. Nothing has to be passed in.</p>
-<p>It reuses an incoming ID when it can trust the format. If a gateway, load balancer or another of your services already assigned an X-Request-Id, keeping it means one ID follows the request across every system it touches. But the header comes from outside, so it's validated first: a short allowlist of characters and a length limit keep log injection and oversized values out of your logs. Anything that fails the check gets a fresh randomUUID().</p>
-<p>It understands W3C Trace Context. The traceparent header is the standard way distributed tracing systems pass a trace along: a version, a 32-character trace ID, a 16-character parent span ID and flags, separated by dashes. The specification treats an all-zero trace ID or parent ID as invalid, so the parser rejects those too. Logging the trace ID next to your own request ID lets you jump from a log line to the matching trace in your tracing tool.</p>
-<p>It runs the rest of the request inside the context. requestContext.run(store, next) calls next(), so every middleware and route handler after this one, and everything they await, runs with that store. The ID also goes back to the client in the X-Request-Id response header. When a customer reports an error, support can ask for that one value and find every related log line.</p>
-<p>This function knows nothing about HTTP. It doesn't take req, and it doesn't take a logger with the ID already attached. It imports the shared logger and calls it, and the ID still appears, even on the line written after the await. The pg_sleep() call stands in for a slow query, so we can make requests overlap on purpose.</p>
-<p>The requestId middleware has to be registered first, so everything after it runs inside the context. The access log listens for the response's finish event and records the status and duration. The error handler logs the full error, stack trace included, but sends the client only a generic message plus the request ID. That's the split recommended in SitePoint's guide to hardening Node.js apps in production: details go to the logs, the user gets something they can quote to support.</p>
-<p>We sent a slow request with its own X-Request-Id, a fast one 100 ms later with a traceparent header, a request to /broken, and one with an invalid ID containing spaces. This is the log from that run on Node.js 22 and PostgreSQL 16, trimmed for width:</p>
-<p>The two summary requests overlap, yet every line carries the right ID. The slow request kept the ID its caller sent. The fast one got a fresh UUID plus the trace ID from traceparent. The failed request's error and its access-log line share an ID, and the client received that same ID in the 500 response body. The ID with spaces was rejected and replaced with a UUID.</p>
-<p>Notice the access-log line. It's written from a finish event listener, which Node.js calls after the response has been sent, and it still has the right ID. The listener was registered inside the context, and Node.js carries the context through to it.</p>
-<p>AsyncLocalStorage follows the chain of async operations that a piece of code starts. It loses track when a callback is created in one request but run from somewhere else. The typical case is code that queues work and processes it later from its own timer, such as a batcher or a hand-written connection queue:</p>
-<p>The plain callback runs inside the interval's context, which was created at startup, outside any request. AsyncResource.bind() captures the context at the moment you wrap the function and restores it when the function runs. If you write code that stores callbacks for later, bind them when you store them. Most maintained libraries already do this. If a third-party library loses the ID in your logs, the techniques in SitePoint's guide to debugging a Node.js application will help you find the hop where it goes missing.</p>
-<p>A request ID is most useful when it crosses service boundaries. When your API calls another internal service, forward the same ID so both services' logs line up:</p>
-<p>The receiving service runs the same middleware, accepts the ID because it passes validation, and logs under it. Forwarding traceparent is a different matter: each hop should create a new parent ID, which is the job of a tracing library such as OpenTelemetry rather than something to hand-roll.</p>
-<p>It's tempting to put more into the store: the user's email, their IP address, the full request body. Every field in the store ends up in every log line, so anything you add multiplies across your logs. Stick to opaque identifiers such as the request ID, the trace ID and, if you need it, an internal user ID. The OWASP Logging Cheat Sheet lists the data that should never be logged directly, including session identifiers, access tokens and passwords.</p>
-<p>Request-scoped logging takes about forty lines of code and changes how fast you can debug production. The next time a customer reports an error, you can search your logs for one ID and see the whole story of their request, in order.</p>
-<p>Get the freshest news and resources for developers, designers and digital creators in your inbox each week</p>
+                <p><p class="wp-block-paragraph">If the two most beautiful words in the English language are “<a href="https://lithub.com/a-dorothy-parker-quip-for-every-occasion/#:~:text=%E2%80%9CTo%20me%2C%20the%20most%20beautiful%20word%20in%20the%20English%20language%20is%20cellar%2Ddoor.%20Isn%E2%80%99t%20it%20wonderful%3F%20The%20ones%20I%20like%2C%20though%2C%20are%20%E2%80%98cheque%E2%80%99%20and%20%E2%80%98enclosed.%27%E2%80%9D" rel="noreferrer noopener" target="_blank">check enclosed</a>,” then the words most likely to cause panic-induced nausea are “URGENT: Important message from the IRS enclosed.”</p>
+
+
+
+<p class="wp-block-paragraph">Last month, I was the lucky recipient of such an “important message,” which turned out to be an <a href="https://www.irs.gov/individuals/understanding-your-cp102-notice" rel="noreferrer noopener" target="_blank">IRS Notice CP102</a>, alerting me to a mistake on my 2022 tax return. Apparently, I underpaid my spring quarterly estimated taxes by $688.50 that year—and I owed the Internal Revenue Service more than $700 in interest charges for the unpaid amount, plus a failure to pay penalty and a failure to file penalty. The notice gave me 10 days to pay the total amount due, which added up to just under $3,000.</p>
+
+
+
+<p class="wp-block-paragraph">Once I stopped breathing into a paper bag, I learned that I could ask the IRS to waive the two penalties, provided I paid the underpayment and the interest charges, which I did. As unpleasant as it was to have to pay more than $1,400 for a minor error I made four years ago, I’m glad to know that Spike the IRS enforcer is no longer cracking his knuckles to a photo of me in the basement of the Treasury Department.</p>
+
+
+
+<p class="wp-block-paragraph">As frightening as receiving an IRS notice may be, Elizabeth Hale, CEO and founder of <a href="https://eecpa.com/">eeCPA</a> in Scottsdale, Arizona, offers reassurance that it’s not the end of the world. “A lot of times an IRS notice is easily resolvable,” Hale says. “Just don’t ignore it.”</p>
+
+
+
+<p class="wp-block-paragraph">If you’ve found one of these dreaded IRS notices in your mailbox, here’s everything you need to know about dealing with it as efficiently and inexpensively as possible.</p>
+
+
+
+<h2 class="wp-block-heading" id="h-don-t-fall-for-a-scam"><a></a>Don’t fall for a scam</h2>
+
+
+
+<p class="wp-block-paragraph">Scammers have always taken advantage of our very reasonable anxiety about getting on the bad side of the IRS. And considering the fact that most of us can’t remember what we had for lunch yesterday, let alone the details of our tax returns from several years ago, it can be easy for a fraudster to convince you that you made a mistake on your taxes sometime in the past.</p>
+
+
+
+<p class="wp-block-paragraph">That’s why Rackaye Christie, founder and principal advisor for <a href="http://manifesttaxservice.com" rel="noreferrer noopener" target="_blank">Manifest Tax Service</a> in Clearwater, Florida, wants people to know how the IRS handles communications.</p>
+
+
+
+<p class="wp-block-paragraph">“The IRS almost always starts contact by mail,” Christie says. “Not by phone, text, email, or social media.” If someone claiming to be from the IRS is reaching out to you via any communication other than the U.S. Postal Service, that’s a good indication of a scam.</p>
+
+
+
+<p class="wp-block-paragraph">Additionally, Christie states that the IRS “will never demand payment by gift card, wire transfer, or crypto—and it won&#8217;t threaten immediate arrest.”</p>
+
+
+
+<p class="wp-block-paragraph">But what if you do receive a notice in the mail, but it feels off? “Don’t call the number on the letter,” Christie says. “Log into your IRS account or call the number listed on IRS.gov to confirm the notice is real.”</p>
+
+
+
+<h2 class="wp-block-heading" id="h-understand-the-most-common-notices"><a></a>Understand the most common notices</h2>
+
+
+
+<p class="wp-block-paragraph">Each notice will come with a number in the top right corner that signifies the type of issue you’re dealing with. Since you likely don’t have the tax code memorized, it’s helpful to know the meaning behind the most common notice types:</p>
+
+
+
+<ul class="wp-block-list">
+<li><a href="https://www.irs.gov/individuals/understanding-your-cp2000-series-notice" rel="noreferrer noopener" target="_blank"><strong>CP2000</strong></a><strong>:</strong> “This isn’t a bill,” Christie says. “It’s a proposal stating that income reported to the IRS by an employer, bank, or brokerage doesn&#8217;t match your return, and you get to agree or disagree.”</li>
+
+
+
+<li><a href="https://www.irs.gov/individuals/understanding-your-cp11-notice" rel="noreferrer noopener" target="_blank"><strong>CP11</strong></a><strong>:</strong> “This notice means the IRS corrected a math or calculation error and you now owe money,” Christie says.</li>
+
+
+
+<li><a href="https://www.irs.gov/individuals/understanding-your-cp14-notice" rel="noreferrer noopener" target="_blank"><strong>CP14</strong></a><strong>:</strong> “This is a standard balance-due notice,” she says. It lets you know that you owe money on unpaid taxes.</li>
+</ul>
+
+
+
+<p class="wp-block-paragraph">But Hale, at eeCPA, explains that the most critical notice is the levy notice. “That is <a href="https://www.irs.gov/individuals/understanding-your-cp504-notice" rel="noreferrer noopener" target="_blank">CP504</a>, the notice of intent to levy,” she says. “This notice lets you know that your account can possibly be levied.” It serves as the final reminder that you owe the IRS money—and if you don’t pay the amount due immediately, Spike the enforcer will be released from his basement lair to levy your income and bank accounts and potentially seize your property.</p>
+
+
+
+<p class="wp-block-paragraph">“If you see the word levy anywhere in a notice, it’s a critical situation,” Hale says. “The other notices are generally either informing you of some kind of mistake or proposing changes based on other information they received about you.”</p>
+
+
+
+<h2 class="wp-block-heading" id="h-what-to-do-when-you-receive-a-notice"><a></a>What to do when you receive a notice</h2>
+
+
+
+<p class="wp-block-paragraph">“Don’t panic,” Christie says, which can be easier said than done. But she also recommends sitting down and reading through the entire notice to make sure you understand the next required steps, starting with finding the response deadline listed in the letter.</p>
+
+
+
+<p class="wp-block-paragraph">“Most notices give you 30 to 60 days to respond, and missing the deadline can lock in an assessment you could have disputed,” she says.</p>
+
+
+
+<p class="wp-block-paragraph">As I learned with my IRS adventure, Uncle Sam charges interest on unpaid taxes. The interest accrued on my $688.50 amounted to $700+, which was more than I originally owed. “Interest runs daily, currently at 7% a year, and the failure to pay penalty adds another half percent a month,” Christie adds.</p>
+
+
+
+<p class="wp-block-paragraph">Once you’re clear on the deadline for responding, grab your copy of the return you filed and compare it, line by line, with the notice. Christie also recommends logging into your IRS online account to check that the notice is real and <a href="https://www.irs.gov/newsroom/taxpayers-can-request-a-copy-of-previous-tax-returns" rel="noreferrer noopener" target="_blank">request a copy of the tax return in question</a>.</p>
+
+
+
+<p class="wp-block-paragraph">“Many notices are resolved with one response once you understand exactly what they&#8217;re questioning,” she says.</p>
+
+
+
+<h2 class="wp-block-heading" id="h-disagreeing-with-a-notice"><a></a>Disagreeing with a notice</h2>
+
+
+
+<p class="wp-block-paragraph">Just because the IRS employs people who choose to crunch numbers for a living doesn’t necessarily mean they’re always right about your numbers. If you believe the IRS is mistaken, you can dispute the notice.</p>
+
+
+
+<p class="wp-block-paragraph">“This is what we do as a CPA firm all the time,” Hale says. Each notice type comes with a phone number for you to call to lodge your disagreement. “I recommend either calling at 7 a.m., when the phone lines open, or at 5:30 p.m., which is close to the end of the day,” Hale suggests. “It’s faster than trying to place a call at midday.”</p>
+
+
+
+<p class="wp-block-paragraph">Typically, you’ll need to send a clear explanation with documentation to the IRS to support your disagreement. “The most common cause for an IRS notice is missing income,” Christie says. “Things like a forgotten 1099 from freelance work, a brokerage sale, or a side business. Other common triggers include math errors and claiming credits you don&#8217;t qualify for.” If you have documentation to prove that your income, math, and claims are correct, you should be able to resolve the issue.</p>
+
+
+
+<p class="wp-block-paragraph">But if providing that documentation doesn’t resolve it, “you can request a review by the IRS Independent Office of Appeals,” Christie says.</p>
+
+
+
+<h2 class="wp-block-heading" id="h-when-to-consult-a-professional"><a></a>When to consult a professional</h2>
+
+
+
+<p class="wp-block-paragraph">Depending on the complexity of the issue, you may want to call in a professional to help you navigate the process of disputing a notice you believe is wrong.</p>
+
+
+
+<p class="wp-block-paragraph">“Bring in an enrolled agent, CPA, or tax attorney if the amount is large, the notice involves multiple years or business income, you&#8217;ve received a notice of deficiency, or the IRS is threatening a levy,” Christie recommends.</p>
+
+
+
+<p class="wp-block-paragraph">Just be prepared for a slow process. “In the last couple of years, disputing an IRS notice has been very, very slow,” Hale says. The slow dispute-processing time is partially due to the firing of an estimated <a href="https://www.fastcompany.com/91295481/irs-layoffs-tax-season-audits-evasion-democrats-criticize-doge" rel="noreferrer noopener" target="_blank">7,000 IRS workers</a> by the Department of Government Efficiency (DOGE) in 2025.</p>
+
+
+
+<p class="wp-block-paragraph">“It’s taking at least a year to two years to resolve anything right now,” Hale says. “I&#8217;ve had to get the Taxpayer Advocate [an independent taxpayer assistance organization within the IRS] involved on several recent appeals because if they&#8217;re complicated at all, they&#8217;re just not getting processed.”</p>
+
+
+
+<p class="wp-block-paragraph">That’s part of the reason why both Hale and Christie suggest doing a cost-benefit analysis if the notice has a modest price tag. “If we get a notice for less than $500, we tell our clients it’s going to cost more to dispute it,” Hale says. “If it costs you $1,000 to <a href="https://www.fastcompany.com/section/hiring" title="Hiring">hire</a> a professional to dispute $500, it makes more sense to just pay it.”&nbsp;</p>
+
+
+
+<h2 class="wp-block-heading" id="h-know-your-payment-and-penalty-relief-options"><a></a>Know your payment and penalty relief options</h2>
+
+
+
+<p class="wp-block-paragraph">In many cases, you may owe the IRS more money than you can afford to pay all at once. The good news is that the IRS allows taxpayers to set up <a href="https://www.irs.gov/payments/online-payment-agreement-application" rel="noreferrer noopener" target="_blank">a payment plan</a>. It takes only a few minutes to set up such a payment plan, and “while you’re on one, the late-payment penalty is cut in half,” Christie says.</p>
+
+
+
+<p class="wp-block-paragraph">Additionally, you may be eligible for <a href="https://www.irs.gov/payments/penalty-relief" rel="noreferrer noopener" target="_blank">penalty relief</a>. “If you have a clean compliance history, ask for first-time penalty abatement, which can remove penalties entirely,” Christie says. Requesting this kind of abatement was how I got both my failure to file and failure to pay penalties waived, which saved me more than $1,450.</p>
+
+
+
+<h2 class="wp-block-heading" id="h-pobody-s-nerfect-but-mistakes-usually-don-t-cost-1-400">Pobody’s nerfect—but mistakes usually don’t cost $1,400</h2>
+
+
+
+<p class="wp-block-paragraph">Over a lifetime of filing tax returns, it’s more likely than not that most taxpayers will eventually make a mistake. Getting a notice from the IRS about that mistake can send you scrambling for the antacids—but as long as you don’t ignore the letter, there’s no need to panic.</p>
+
+
+
+<p class="wp-block-paragraph">Start by determining if the correspondence is legit by logging onto your IRS account or calling the number listed on IRS.gov. From there, carefully read through your notice. All notices provide instructions for your next steps, and if you receive one that includes the word <em>levy</em>, make sure you pay close attention to the listed deadlines and requirements.</p>
+
+
+
+<p class="wp-block-paragraph">Compare the information listed on your notice with your copy of the return you filed to determine if the IRS’s information is correct. If you disagree with the notice, you can send an explanation with documentation to resolve the issue. If the situation is particularly complex or if the IRS is threatening a levy, call in a tax professional to help with your appeal.</p>
+
+
+
+<p class="wp-block-paragraph">Finally, make sure you understand your payment options and what penalty relief is available to you. Setting up a payment plan and asking for penalty abatement can help make your IRS oopsie much more affordable.</p>
+
+
+
+<p class="wp-block-paragraph">“There’s no need to feel scared about getting an IRS notice,” Hale says. “It’s usually resolvable and you have multiple points to appeal.”</p>
+
+
+
+<p class="wp-block-paragraph"></p></p>
                 <p style="margin-top: 25px;">
-                    <a href="https://www.sitepoint.com/how-to-trace-every-request-through-your-node-js-logs-with-asynclocalstorage/?utm_source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.fastcompany.com/91652314/a-quick-6-point-guide-on-how-to-handle-a-notice-from-the-irs" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
