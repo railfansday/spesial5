@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Clearing per-request ThreadLocal state in a Java web app</title>
+    <title>Whipped Brie</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9575.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,38 +15,17 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Clearing per-request ThreadLocal state in a Java web app</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-05</p>
+        <h1>Whipped Brie</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-06</p>
         
         <div class="article-body">
-            <img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fskdoc5ofkoermuo57eib.png" alt="Clearing per-request ThreadLocal state in a Java web app" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fskdoc5ofkoermuo57eib.png" alt="Clearing per-request ThreadLocal state in a Java web app" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            
+            
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Posted on Dec 5
-•
-Originally published at darkotasevski.dev</p>
-<p>This one is about a ThreadLocal in an older Java web app (Spring MVC on Tomcat, pages rendered by running XML through XSLT), and about where the code that cleans it up should live, which took me more attempts than I'd like to admit to get right.</p>
-<p>The task itself was small, we needed a couple of new XSLT parameters for one page. The XSLT engine in that app is a singleton bean, and since the parameters differ per request, someone a long time ago put them in a ThreadLocal, which looks roughly like this:</p>
-<p>Two things are wrong here, and neither shows up until you think about who runs this code.</p>
-<p>First, nothing ever calls parameters.remove(). Tomcat serves requests from a thread pool, so a thread that rendered user A's page keeps user A's map after the response is sent, and the next request that thread picks up (possibly from user B) starts with it. The app got away with this because almost every render path began with addParameters(...), which clears the map and refills it, so "start clean" was a habit of each handler and not something the engine guaranteed.</p>
-<p>Second, the @PreDestroy method looks like the cleanup, but it runs once, when the container destroys the bean, on whatever thread does the shutdown, and a ThreadLocal only ever touches the copy that belongs to the current thread. So it "clears" the shutdown thread's map (it even creates one if there wasn't any) and leaves every request thread's map exactly as it was.</p>
-<p>A ThreadLocal can only be cleaned from the thread that owns the value, so the cleanup has to run on the request thread, at the end of the request.</p>
-<p>There was one handler, the one that renders a related form (a small form opened from a parent record), that never called addParameters before rendering. It added a few values of its own on top of whatever was already on the thread, which meant it rendered with the previous request's parameters, which could include values from another user's request. Most of those values didn't visibly change the output, which is probably why nobody noticed, but "probably harmless" is not a great place to be with another user's data.</p>
-<p>The first fix was the obvious local one, reset the parameters in that handler like the other handlers do. That worked, but the reset built the map from a helper that only knew about some of the parameters, and the related form had been getting one of the missing ones (a flag that picks between the old and the new page header) from the previous request by accident. After the reset it always fell back to the XSL default, so related forms suddenly showed the old header, and a second commit had to seed the related form with the same parameters the main render path uses. Fixing one handler had only made the leak visible in a different way, the root cause (nothing clears the thread at the end of a request) was still there.</p>
-<p>The textbook answer for request-scoped ThreadLocals is to clear them at the request boundary, so the next attempt was a servlet filter on /* and a public clearParameters() that calls remove():</p>
-<p>This is correct, and it covers every path, but a colleague asked in review why the lifecycle of the engine's parameters lived in a filter that knows nothing about rendering. Counting them showed that every addParameter/addParameters call in the app (a few dozen of them) was in one service class, and that class had only three public methods that set parameters: the main renderPage, a lookup dialog handler, and the related-form handler, the last two called directly by their own actions and not through renderPage. The export actions also call transform, but they don't read anything left on the thread.</p>
-<p>So the state has exactly one writer, and the place to clean it up is that writer, at each of its entry points:</p>
-<p>For the two long methods the old body just moved into a private render and lookUp, so the diff stays small and readable. The filter, its registration and its tests got deleted (the final commit was +99/-161, which is my favourite kind of fix), and the tests that replaced them check that every entry point clears the engine, and for the main render and the related form also that it still clears when the render throws (a finally that nobody tested on the failure path is a bit of a promise).</p>
-<p>The difference between the filter and the finally blocks is mostly about who has to remember what. With the filter, the cleanup is far away from the code that creates the state, and someone reading the engine has no idea it exists. With the finally blocks, anyone adding a fourth public method to that service sees right away that the other three clear the engine, and the rule ("a method that writes parameters ends by clearing them") lives next to the only code it applies to.</p>
-<p>The cleanest version wouldn't have thread-local parameters at all. Each render would carry its own parameter map (on the per-render context object, say) and pass it into transform, so there'd be nothing left behind and nothing to clear. That means changing the engine's API and all of those call sites, which was too much for a PR that was supposed to add two parameters, so it stays as the next step and not this one.</p>
-<p>The fix that stuck was the one that put the cleanup where the state is written. A ThreadLocal that holds request state needs a remove() on the same thread at the end of every unit of work that sets it, a @PreDestroy or any other shutdown hook can't do that because it runs on the wrong thread, and when one class is the only writer, a finally at each of its entry points keeps that rule in plain sight, where a request filter hides it from anyone reading the code that writes the values.</p>
-<p>DEV Community — A space to discuss and keep up software development and manage your software career</p>
-<p>Built on Forem — the open source software that powers DEV and other inclusive communities.</p>
-<p>Made with love and Ruby on Rails. DEV Community © 2016 - 2026.</p>
-<p>We're a place where coders share, stay up-to-date and grow their careers.</p>
+                <p>Whipped Brie Ingredients You’ll find the full quantities in the recipe below, but here are a few notes to help&#8230;</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://dev.to/puritanic/clearing-per-request-threadlocal-state-in-a-java-web-app-hai" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.gimmesomeoven.com/whipped-brie/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

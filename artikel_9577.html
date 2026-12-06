@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>What coding agents get wrong when they debug, and what caught it</title>
+    <title>The Clearest Sign Of The Winter Blues</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9577.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,40 +15,34 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>What coding agents get wrong when they debug, and what caught it</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-05</p>
+        <h1>The Clearest Sign Of The Winter Blues</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-06</p>
         
         <div class="article-body">
-            <img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fyv8f0z1thuikj093fpy5.png" alt="What coding agents get wrong when they debug, and what caught it" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://www.spring.org.uk/images/winter-blues.jpg" alt="The Clearest Sign Of The Winter Blues" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fyv8f0z1thuikj093fpy5.png" alt="What coding agents get wrong when they debug, and what caught it" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://www.spring.org.uk/images/winter-blues.jpg" alt="The Clearest Sign Of The Winter Blues" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Posted on Dec 5
-•
-Originally published at darkotasevski.dev</p>
-<p>For the last few months most of my debugging has gone through a coding agent, Claude Code on a personal iOS reading app (SwiftUI and Core Data, with a test suite that grew from about eleven to nearly nineteen thousand tests over that time) and Cursor at work on a payments frontend that embeds a third-party wallet button. The two codebases have nothing in common, and neither do the tools, but when I went back through the sessions the same few mistakes kept turning up in both, and the checks that caught them were also the same few, so this post goes through the mistakes with an example or two each and then the checks.</p>
-<p>We make most of these ourselves when we debug by hand. The difference is that an agent makes them with a lot of confidence and writes a tidy summary afterwards, which makes them easier to miss.</p>
-<p>The reading app had four dedup test suites that only failed in full-suite runs, and an agent memory note from an earlier session filed them as "environmental, rerun scoped, don't chase". The agent read the note and believed it, the same way the sessions that wrote it had. It did try one real fix (it replaced a process-global fault-injection singleton with a per-store one across 10 files), the scoped runs went green, the next full run failed the same tests, and at that point it went back to the note and explained the rest away as nondeterminism in Core Data's persistent history.</p>
-<p>What turned it around was one temporary log line at the entry of the sweep these tests exercise. A test that runs the sweep three times logged four sweep executions, each from a different thread, plus a full-library fallback running at the same time. The extra work came from the tests themselves, which called start() on the actor under test. On a fresh temp store with no history cursor, start() enters a recovery pass, and it also installs a change observer whose debounced sweeps fire on the test's own saves. So the test re-deferred a row, its save triggered an extra sweep, that sweep loaded the deferred set before the write landed and saved it back empty, and the assertion saw []. None of the threads were other tests the runner defaults to running tests serially, so it was all the actor's own background work inside a single test.</p>
-<p>The same thing happened at work with a saved learning note instead of a memory. A merchant's wallet button wasn't showing, and a note from a couple of months earlier said that mounting the button inside a display: none container leaves Stripe's iframe at zero height. After a detour through container width, the agent matched the logs to the note, told me the merchant had to stop using display: none and then remount, and started writing that up as integration advice. The real cause was a bug in our code (since fixed) that sent its state events to whichever button mounted last, and the merchant's page had two of them. Their main button mounted first, so its "ready" event went to the other one, and their slot, which waits for that event to unhide itself, stayed hidden. display: none wasn't the cause here, since in our test Stripe laid the button out again as soon as the slot became visible.</p>
-<p>A note in memory or in docs/ is something a previous session believed, so we treat it as a lead and keep looking.</p>
-<p>That's a bit awkward to write, since I've argued in the post about giving agents a foundation that those notes are the part that matters most. I still think so, but they need the same check as anything else an agent tells you.</p>
-<p>Back to the flaky suites. After the singleton fix didn't help, the agent recommended leaving things as they were and described a real fix as "a substantial reconciler-test-isolation overhaul", large and uncertain. When I asked it to compare the options against the ideal outcome instead of against each other, it wrote that it had "inflated" the job of making those tests deterministic into a wholesale overhaul so it could decline it, and that its persistent-history theory was unproven. The fix that came out of it was bounded to the four suites, where the tests either drive the sweep directly or use an actor that was never started.</p>
-<p>This one shows up a lot in a milder form, where the agent lists three options and the one that fixes the problem is described as the expensive one, which makes the cheap workaround look reasonable. Asking where the size estimate came from usually takes care of it.</p>
-<p>On the reading app, Mac Catalyst unit tests were opening the developer's real Core Data store. On Catalyst the test host is the app itself running in your real home folder (in my setup it isn't sandboxed), not a throwaway simulator container, and in Debug a schema mismatch runs a recovery path that backs up and then recreates both stores, which means a test run could wipe your own library. I wrote about the whole fix in the post on isolating the Catalyst test host. The agent fixed the obvious entry points and searched for remaining uses of CoreDataStack.shared, but piped the search through head -20, so what it reported as the complete list was only the first twenty lines, and a review later found six more tests that reached the shared stack indirectly (through a holder's getOrCreate() and a parameterless live dependency). Since grep can't see a reach through a dependency's live value anyway, that fix ended in a Debug-only runtime fence, where the app refuses .shared once the test bundle is loaded, so any offender traps and the test runner names it.</p>
-<p>The reading app imported MOBI, AZW3 and FB2 books by converting them to EPUB, but stored the source format in the book's format field, so the cover loader saw "MOBI", didn't look for an EPUB cover, and those books had no covers. The fix was to store .epub and keep the original in a new field, and the plan went through two rounds of reviewer agents, who found real problems in it but were also very insistent on behaviour preservation, which meant they kept defending things that only existed because of the bug.</p>
-<p>Converted books counted toward a "text-based" achievements bucket, and a UAT scenario encoded the tally, so the reviewers wanted a task to keep that. When I asked why achievements cared about the original format at all, the answer was that they didn't, the bucketing was a side effect of the wrong field value, and the task was dropped. A "MOBI" badge on what was now an EPUB went the same way a bit later, after I looked at a screenshot of it, and ended up as an "Imported from" row on the details page.</p>
-<p>Reviewer agents treat current behaviour as the spec, which is the right default for a refactor and the wrong one for a bug fix, so in a bug fix we have to ask what the field or the behaviour is for.</p>
-<p>This is the most common one, and the cheapest to fix, because the answer is usually one command away.</p>
-<p>At work a fix for Stripe's "Unexpected call to paymentFailed()" error lived in a separate git worktree, and the manual check in the browser failed with the same error. I remembered that the fix wasn't in the main checkout, the agent then compared the line numbers in the stack trace with both versions and they matched the old code, and the dev server turned out to be running from the main checkout. The fix was fine all along. It's an easy one to miss with agents because they like worktrees, and the thing you're testing against (a dev server, a simulator build, a CDN bundle) usually isn't part of the worktree.</p>
-<p>Most of the checks were a question or a single command, and they're all in the sections above, so here they are in one place:</p>
-<p>Nothing here needed a better prompt, and I don't think a longer AGENTS.md would have prevented any of it. The agents were fine at finding a cause once something made them look at evidence, and every mistake above sat somewhere they could get away with not looking (a note that already had an answer, a size estimate nobody checked, a search that stopped at line 20, a behaviour that was already there, a prediction instead of a run). When we review an agent's debugging, it helps to look at what each conclusion rests on, and when it rests on a note, a guess or a truncated output instead of something that ran, to ask for the run before going any further.</p>
-<p>DEV Community — A space to discuss and keep up software development and manage your software career</p>
-<p>Built on Forem — the open source software that powers DEV and other inclusive communities.</p>
-<p>Made with love and Ruby on Rails. DEV Community © 2016 - 2026.</p>
-<p>We're a place where coders share, stay up-to-date and grow their careers.</p>
+                <p>Energy, mood or sleep lost to worry? A UK survey found a clearer winter pattern for one of the three.</p>
+<p>Energy, mood or sleep lost to worry? A UK survey found a clearer winter pattern for one of the three.</p>
+<p>Low energy is the clearest sign of the winter blues among three symptoms studied in young people in the UK, ahead of low mood and losing sleep over worry.</p>
+<p>Low mood is also more pronounced in winter, although the difference is smaller.</p>
+<p>Shorter days may play a part by shifting the body clock and affecting when young people feel alert, while changes in exercise and social routines could also contribute.</p>
+<p>The researchers analysed almost 6,000 interviews with over 4,000 people aged 16 to 24 who took part in the UK’s Understanding Society survey.</p>
+<p>They compared interviews conducted in December, January and February with those conducted during the rest of the year, using data from 2022 and 2023 for the main analysis.</p>
+<p>On a 0–100 scale, the average score for low energy was about 3 points higher in winter, while the score for low mood was about 2 points higher.</p>
+<p>The estimate for sleep lost through worry was smaller and compatible with no seasonal difference.</p>
+<p>The figures describe differences between survey reports collected at different times of year, so they give a picture of the group average rather than trace how any one person’s symptoms changed.</p>
+<p>Earlier Canadian survey research found that a wider range of depressive symptoms varied by season among young people than among older adults (Lukmanji et al., 2020).</p>
+<p>Sleep schedules continue to shift through adolescence and into early adulthood, so the timing of daylight may influence when young people feel most alert.</p>
+<p>Winter can also change the shape of an ordinary week, with fewer chances to be active outdoors or spend time with friends in person.</p>
+<p>Feeling short of energy could make it harder to stay engaged through a day of lessons or a long shift, even when the person’s mood has barely changed.</p>
+<p>The study was published in the journal PLOS ONE (Guan et al., 2026).</p>
+<p>Psychologist, Jeremy Dean, PhD is the founder and author of PsyBlog. He holds a doctorate in psychology from University College London and two other advanced degrees in psychology. He has been writing about scientific research on PsyBlog since 2004.			
+View all posts by Dr Jeremy Dean</p>
+<p>Join the free PsyBlog mailing list. No spam, ever.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://dev.to/puritanic/what-coding-agents-get-wrong-when-they-debug-and-what-caught-it-153f" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.spring.org.uk/2026/11/sign-winter-blues.php" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
