@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Hostname Cutovers: Guarding DNS Record Writes With Ownership-Scoped Upsert</title>
+    <title>Cloudflare Adopts QuePaxa, a Leaderless Consensus Algorithm</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9665.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,43 +15,66 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Hostname Cutovers: Guarding DNS Record Writes With Ownership-Scoped Upsert</h1>
+        <h1>Cloudflare Adopts QuePaxa, a Leaderless Consensus Algorithm</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-07</p>
         
         <div class="article-body">
-            <img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fnbay440jifsqo5s836lp.png" alt="Hostname Cutovers: Guarding DNS Record Writes With Ownership-Scoped Upsert" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://res.infoq.com/news/2026/12/quepaxa-consensus-algorithm/en/headerimage/generatedHeaderImage-1794930446597.jpg" alt="Cloudflare Adopts QuePaxa, a Leaderless Consensus Algorithm" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fnbay440jifsqo5s836lp.png" alt="Hostname Cutovers: Guarding DNS Record Writes With Ownership-Scoped Upsert" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://res.infoq.com/news/2026/12/quepaxa-consensus-algorithm/en/headerimage/generatedHeaderImage-1794930446597.jpg" alt="Cloudflare Adopts QuePaxa, a Leaderless Consensus Algorithm" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Default DNS record writes to an ownership-scoped upsert intent for repeatable provisioning, but require an explicit expected state before changing a hostname that already serves traffic. Propagation delay makes a successful write an insufficient cutover signal; the rollback plan must account for clients still reaching either destination.</p>
-<p>TL;DR: Create means absence is required, update means an identified record must already exist, and upsert means reconcile an owned record to its desired state. These are proposed provisioning contracts, not promises about any particular DNS API. For a developer-tools hostname cutover, preserve the previous state, reject unfamiliar records, and gate traffic changes on observed service health.</p>
-<p>The useful question behind “create, update, or upsert as the default for provisioning idempotency in Node.js” is what a repeated job has permission to overwrite. Calling something upsert doesn't establish that permission. A hostname may be in the right zone and still belong to another deployment, while a record with the expected name may have changed since the provisioning worker last inspected it.</p>
-<p>For this runbook, define idempotency as a controller property: repeating the same desired-state request against the same observed state produces either no change or the same authorized change. A Node.js worker can implement that contract, but the contract should survive a runtime migration; the Go example below expresses the decision independently of an SDK. Do not infer atomicity, record identity, or replacement scope from an operation's name. Those belong in the adapter's documented contract.</p>
-<p>Use create when finding an existing record should stop the job for investigation. Use update when absence should stop the job, especially during a cutover where silently recreating a deleted record would conceal a concurrent intervention. Use upsert for ordinary reconciliation only after establishing that the controller owns the complete object it would replace. If ownership is missing, refuse the write.</p>
-<p>The trade-off is an extra read and a conflict path in exchange for a narrower write privilege. Accept that overhead when the alternative is giving a retry permission to redirect an unrelated service.</p>
-<p>Consider an illustrative migration of builds.example.test from one developer-tools gateway to another. The change ticket specifies a previous address, a desired address, a desired TTL of 60 seconds, and a maximum observation window of 20 minutes. These are example planning inputs, not measured propagation times or recommended universal settings. An expired observation window means hold or investigate; it does not prove that every client has adopted the new state.</p>
-<p>A TTL is a caching control, not an application availability SLO. RFC 7489's DNS publication examples include TTL-bearing TXT records, but that mail policy specification does not define a general create/update/upsert API or a hostname migration completion test. Treat it as evidence about the DNS publication surface, and keep the controller guarantees explicit in the implementation. Do not borrow an unrelated standard's authority for a provisioning promise.</p>
-<p>The deployment plan should assume both gateways may receive requests during the transition and should reserve enough capacity for the credible traffic split, including a rollback that makes the old gateway busy again. If that capacity cannot be reserved, the trade-off is slower progression, a smaller migration unit, or a different deployment boundary. Faster writes do not supply spare serving capacity.</p>
-<p>Define the user-facing SLO separately: successful build-status requests, for example, are a more useful signal than the fraction of completed DNS API calls. Choose the acceptable error rate, latency threshold, and observation duration before the cutover, using the service's own objectives. No threshold in this note substitutes for those decisions.</p>
-<p>Keep the observation, ownership check, proposed action, and apply result in the change record. Store the previous value and TTL before any mutation. For this illustrative adapter, the controller owns exactly one address record at the selected name and type; encountering additional records or a different shape must fail validation before this planner runs. Extending the example to a record set requires comparing the entire owned set.</p>
-<p>The following Go function is a pure decision step. It performs no network calls and makes no concurrency guarantee. The surrounding adapter must establish ownership, validate values, and enforce the expected state at apply time through a supported conditional operation or another mechanism that actually excludes competing writers; if it cannot, stop and resolve that boundary before using this path for a live cutover.</p>
-<p>An absent record can yield a create plan here; it still needs an apply operation that preserves the absence precondition. A conflict at apply time is a fresh observation to review, not permission to fall through to an unconditional overwrite. Likewise, after an ambiguous write result, read and reconcile the current state before issuing another mutation.</p>
-<p>There is a deliberate limit: this planner refuses a mismatched owned value without an expected state. Provisioning can converge on an already correct record, but replacing an existing destination requires the cutover authorization. That is the practical distinction between a convenient default and a blanket write privilege.</p>
-<p>Choosing who supplies that surrounding control is a buy-versus-build decision:</p>
-<p>These are evaluation requirements, not claims that every managed service supplies the left column. A shorter implementation is useful only if its guarantees cover the failure mode.</p>
-<p>Start with the destination ready to accept the hostname and its application traffic. Validate the proposed record against the ownership boundary, capture the previous state, and approve the expected-state replacement. If a TTL change is part of the plan, account for the previous published state when choosing when to proceed; writing a shorter TTL is not evidence that earlier observations have disappeared.</p>
-<p>After applying the change, inspect the published DNS state and check resolution from the client environments relevant to the service. Then exercise the application through the hostname. Record the observation point and time with each result, because one successful lookup cannot establish what all users see.</p>
-<p>The serving check matters more than a green provisioning job. For a developer-tools gateway, use a request that proves the destination can perform the intended work, and watch errors and latency at both gateways while the overlap remains possible. Include authentication and any state the request depends on in the readiness criteria. Those are proposed checks for this migration, not claims about an existing deployment.</p>
-<p>Advance only when the agreed observation criteria hold. If evidence is incomplete at the 20-minute example deadline, leave the migration unconfirmed and retain the old gateway's capacity.</p>
-<p>A rollback is another authorized change with propagation exposure. Read the current record, verify it still matches the state this migration installed, and restore the captured previous state only while the same ownership and concurrency conditions hold. A third value indicates a conflict that needs review; blindly restoring the snapshot could undo another operator's change.</p>
-<p>Restoring the previous DNS value does not by itself establish that every request has returned to the old gateway. Continue the application checks, retain the change history, and release capacity only after the rollback's own observation criteria are satisfied. If the previous state was absence, deletion needs an equally explicit authorization and ownership check.</p>
-<p>The operational default is therefore an upsert intent bounded by ownership, with create and update preserving meaningful preconditions. Judge the cutover by serving evidence and the ability to sustain overlap. The write verb alone cannot tell you when it is safe to retire the previous destination.</p>
-<p>DEV Community — A space to discuss and keep up software development and manage your software career</p>
-<p>Built on Forem — the open source software that powers DEV and other inclusive communities.</p>
-<p>Made with love and Ruby on Rails. DEV Community © 2016 - 2026.</p>
-<p>We're a place where coders share, stay up-to-date and grow their careers.</p>
+                <p>A monthly overview of things you need to know as an architect or aspiring architect.</p>
+<p>QCon High-Performing Teams Certification (online, Jan 12): Is your team structure helping delivery, or slowing it down?
+
+                            Register Now</p>
+<p>Facilitating the Spread of Knowledge and Innovation in Professional Software Development</p>
+<p>Unlock the full InfoQ experience by logging in! Stay updated with your favorite authors and topics, engage with content, and download exclusive resources.</p>
+<p>In this episode, Uberto Barbini discusses how clean functional programming can help AI Agents to generate better code. He explains how immutable data and pure functions enhance code quality, maintainability, and testability.</p>
+<p>Saranya Vedagiri explains how to design resilient, low-latency distributed APIs under 100ms. Drawing on practical scale at eBay, she discusses hop-by-hop latency budgets, async fanout tradeoffs, thread pool sizing, caching, and circuit breakers. Learn actionable strategies to eliminate tail-latency bottlenecks and establish performance-first engineering practices.</p>
+<p>Jeff Smith discusses the "intelligence gap" in agentic code generation, explaining why RAG cannot retrieve undocumented tribal knowledge. He shares concrete data on PR review fatigue, repo fingerprinting, and practical workflows for engineering leaders to extract architectural constraints, prioritize finite context budgets, and enforce durable codebase rules across the SDLC.</p>
+<p>Yinka Omole discusses why predictions of programming's demise miss the mark. Drawing lessons from Postgres, WhatsApp, and Netscape, he explains how senior engineers and architects can leverage innovation tokens, resist hype-driven rewrites, and invest in durable problem layers - like state machines and idempotency - that compound career leverage and technical resilience across shifting paradigms.</p>
+<p>The panelists explore how engineering teams adapt delivery architectures, pipelines, security, and governance for AI-assisted development. They share practical strategies for verifying AI-generated code, solving testing and deployment bottlenecks, maintaining human oversight, and measuring AI’s true impact on software velocity, quality, reliability, and operational cost.</p>
+<p>Work through your production AI decisions with senior engineers from other companies. Apply their perspectives to challenges from your own work.Online. Register Now.</p>
+<p>Compare team design, delivery flow, AI roles, and metrics with experienced practitioners.Online. Register Now.</p>
+<p>Building RAG pipelines or AI agents? Work through retrieval, context, evals, and reliability decisions with experienced practitioners.Online. Register Now.</p>
+<p>Distributed systems, decentralized decisions, platform engineering, and AI architecture. Online. Register Now.</p>
+<p>Production AI across agents, context, evals, security, and infrastructure, from the senior engineers building it.Register. Early bird ends Dec 10.</p>
+<p>What early-adopter teams have proven in production, across 15 engineering tracks. Register. Early bird ends Dec 10.</p>
+<p>Learn from the decisions and trade-offs behind AI systems already running in production.Register. Early bird ends Jan 12.</p>
+<p>InfoQ Homepage
+News
+Cloudflare Adopts QuePaxa, a Leaderless Consensus Algorithm</p>
+<p>Dec 05, 2026
+								
+								
+								
+									
+									2
+									min read</p>
+<p>Cloudflare has adopted QuePaxa, a novel consensus algorithm designed to maintain progress without relying on a stable leader. Unlike traditional leader-based approaches, QuePaxa allows nodes to make progress despite leader failures, potentially reducing delays caused by leader election and recovery.</p>
+<p>As previously reported by InfoQ, Cloudflare is using it in Meerkat, an experimental distributed consensus service intended to improve coordination across geographically distributed infrastructure.  João Pedro Leite, research engineer at Cloudflare, Bob Halley, principal research engineer at Cloudflare, and James Larisch, research engineer at Cloudflare, acknowledge:</p>
+<p>QuePaxa is an unusual choice; most consensus systems use well-established consensus algorithms like Raft, (Multi-)Paxos or Viewstamped Replication. These algorithms are well understood, have mature implementations, and usually work well. Unfortunately, common consensus algorithms often suffer in wide-area networks with volatile network connectivity and latency, i.e., networks like the Internet, which is where Meerkat runs.</p>
+<p>Consensus algorithms enable a group of machines to agree on a shared value, even when some machines fail or become disconnected, ensuring that no machines make conflicting decisions.</p>
+<p>Developed by EPFL researchers and published at SOSP 2023, QuePaxa operates in four phases per round. At each phase, proposers send their current proposals to all recorders and advance after receiving replies from a majority. They progressively adopt and spread the highest-priority proposals, then check whether there is sufficient agreement to decide on a value. If no decision is reached, they carry the best-known proposal into the next round. Leite, Halley, and Larisch add:</p>
+<p>In our own evaluations of Meerkat, where we had servers spanning nearly all continents, we’ve directly experienced the impact that QuePaxa has on the overall performance and availability of the system. Meerkat continuously processes requests, even when the leader crashes, disconnects, or just becomes slow. At no point have we ever seen it completely stall. This is exactly what we wanted.</p>
+<p>Unlike traditional consensus algorithms, QuePaxa does not depend on a functioning leader to make progress. Any node can propose a value, and a short, configurable timeout allows other nodes to take over proactively without waiting to detect a leader failure. Manas Maheshwari, senior software engineer at Apex, comments on LinkedIn:</p>
+<p>I think the real win here isn’t being leaderless for its own sake. It’s that a bad guess about failure costs throughput instead of availability. In a global network, slow and dead can look identical for long enough that the recovery logic becomes the outage. Falling back from one round trip to three without stopping feels like the right trade.</p>
+<p>On Reddit, some users ask how Cloudflare avoids having multiple leaders participating in proposals. User leros writes:</p>
+<p>I'm surprised we keep coming out with new and improved core stuff like consensus algorithms. I figured we would have optimized this stuff 10-20 years ago.</p>
+<p>QuePaxa offers an alternative to leader-based consensus for maintaining availability in geographically distributed systems. The research paper behind the consensus algorithm is available on ACM.</p>
+<p>Equal Experts helps organizations harness AI, modernize technology, and build better software through expert engineering, collaboration, and innovative delivery practices. Learn more.</p>
+<p>A round-up of last week’s content on InfoQ sent out every Tuesday. Join a community of over 250,000 senior developers.
+        
+			View an example</p>
+<p>A round-up of last week’s content on InfoQ sent out every Tuesday. Join a community of over 250,000 senior developers.
+		
+			View an example</p>
+<p>Test your approach against the decisions and trade-offs of senior practitioners running agents, evals, model serving, and AI-assisted engineering in production.
+                
+                See what worked, what failed, and what they would do differently. Bring those lessons back to your team to make better-informed architecture and delivery decisions.</p>
+<p>InfoQ.com and all content copyright © 2006-2026 C4Media Inc.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://dev.to/celthyrdusk7341/hostname-cutovers-guarding-dns-record-writes-with-ownership-scoped-upsert-4cdm" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.infoq.com/news/2026/12/quepaxa-consensus-algorithm/?utm_campaign=infoq_content&utm_source=infoq&utm_medium=feed&utm_term=global" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

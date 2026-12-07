@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Slow Cooker Apple Cider Pulled Pork</title>
+    <title>Database Connection Pooling and Query Timeouts for Multi-Tenant SaaS</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9540.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,17 +15,69 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Slow Cooker Apple Cider Pulled Pork</h1>
+        <h1>Database Connection Pooling and Query Timeouts for Multi-Tenant SaaS</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-07</p>
         
         <div class="article-body">
+            <img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fwj6tnaw7ahhj7biqlft1.png" alt="Database Connection Pooling and Query Timeouts for Multi-Tenant SaaS" style="max-width:100%; height:auto; border-radius:8px;">
             
-            
-            
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fwj6tnaw7ahhj7biqlft1.png" alt="Database Connection Pooling and Query Timeouts for Multi-Tenant SaaS" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>This slow cooker apple cider pulled pork is made with Dijon, garlic and fresh thyme, then tossed with savory cider cooking juices. Serve on buns or over mashed potatoes.</p>
+                <p>Introduction
+A B2B SaaS on Postgres has a quiet outage every few weeks. API latency climbs, and then requests start failing with "too many connections" or pool timeouts. Each time, the cause is different: a large customer's month-end export, a background job stuck in a long transaction, a new feature that opened a connection per item in a loop. The database itself is barely busy.</p>
+<p>Postgres uses a separate process per connection, so it handles hundreds of connections well but not thousands. Application pools multiply quickly: 20 app instances with a pool of 20 connections each already means 400 connections before workers and cron jobs are counted. When those connections are held by slow or idle work, healthy requests wait.</p>
+<p>In this article you will learn how to size pools, when and how to use PgBouncer, how to keep one tenant from exhausting shared connections, and which Postgres timeouts every SaaS should set.</p>
+<p>Sizing Pools From the Database Outward
+Start from what the database can run concurrently, not from what each service would like. Active queries compete for CPU cores and disk; beyond a modest multiple of core count, more concurrent queries mostly add contention. Decide on a total budget of active connections for the database, then divide it across services and workers.</p>
+<p>Keep application pools small and fixed, and make requests wait briefly for a connection rather than opening more. A short pool acquisition timeout, such as one or two seconds, turns overload into fast, visible errors instead of a slow pile-up.</p>
+<p>PgBouncer in Transaction Mode
+PgBouncer sits between applications and Postgres and multiplexes many client connections onto fewer server connections. In transaction pooling mode, a server connection is assigned to a client only for the duration of a transaction, which lets thousands of mostly idle client connections share a small server pool.</p>
+<p>[pgbouncer]
+pool_mode = transaction
+max_client_conn = 5000
+default_pool_size = 40          ; server connections per database/user pair
+reserve_pool_size = 10
+reserve_pool_timeout = 2
+server_idle_timeout = 60
+max_prepared_statements = 200   ; protocol-level prepared statements (PgBouncer 1.21+)
+
+Transaction mode changes what you can rely on. Session state does not survive between transactions, so use SET LOCAL inside a transaction for tenant context, avoid session-level advisory locks and LISTEN on pooled connections, and check that your driver's prepared statement handling is compatible with your PgBouncer version.</p>
+<p>Keeping One Tenant From Exhausting the Pool
+Shared pools are fair only if work is short. Separate workloads with different shapes: give interactive API traffic, background workers, and reporting their own pools or PgBouncer users, so a heavy export cannot consume connections the login page needs. Route large reports to a read replica.</p>
+<p>Add a per-tenant concurrency limit in the application for expensive operations, such as at most three concurrent exports per tenant. Combined with per-tenant rate limits, this keeps one customer's burst from turning into everyone's outage.</p>
+<p>Timeouts Every SaaS Should Set
+Timeouts turn unbounded problems into bounded ones. Set them per database role, so the API role gets strict limits and the reporting role gets looser ones.</p>
+<p>`ALTER ROLE app_api SET statement_timeout = '5s';
+ALTER ROLE app_api SET idle_in_transaction_session_timeout = '10s';
+ALTER ROLE app_api SET lock_timeout = '2s';</p>
+<p>ALTER ROLE app_reports SET statement_timeout = '120s';
+ALTER ROLE app_worker  SET statement_timeout = '30s';
+`
+idle_in_transaction_session_timeout is especially valuable: a transaction left open by a bug or an exception holds a connection and can block vacuum and other writers. Pair database timeouts with application-side request deadlines, so a request that has already timed out for the user stops consuming database time.</p>
+<p>Practical Examples: Real-World Use Cases
+The SaaS from the introduction moved to PgBouncer in transaction mode, split API, worker and reporting traffic into separate pools, and set role-level timeouts. Month-end exports now run on a replica with their own limits, and the recurring outages stopped.</p>
+<p>A B2B analytics product found that one tenant's dashboards issued dozens of parallel queries per page load. A per-tenant concurrency cap of eight queries smoothed load without visibly slowing that tenant's dashboards.</p>
+<p>A logistics platform discovered workers holding transactions open while calling external carrier APIs. Moving the API call outside the transaction and adding an idle-in-transaction timeout cut active connections by more than half.</p>
+<p>Scaling app instances without recalculating total connections.</p>
+<p>Using session-level SET or advisory locks behind a transaction pooler.</p>
+<p>Running reports and exports through the same pool as interactive traffic.</p>
+<p>Holding transactions open across network calls.</p>
+<p>No statement or idle-in-transaction timeouts.</p>
+<p>Monitor active, idle, and idle-in-transaction connections in pg_stat_activity by application name.</p>
+<p>Set application_name per service so you can tell who holds connections.</p>
+<p>Load test with realistic tenant mixes, including one noisy tenant.</p>
+<p>Review slow query logs weekly and fix the top offenders.</p>
+<p>Document pool sizes and timeouts per service in one place.</p>
+<p>Conclusion
+Connection management decides whether a multi-tenant SaaS degrades gracefully or falls over when one customer gets busy. Budget connections from the database outward, use PgBouncer in transaction mode with care, separate workloads into their own pools, cap per-tenant concurrency, and set strict timeouts per role. The takeaway: every connection and every query should have a limit, so no single tenant can hold the rest hostage.</p>
+<p>Scale Your SaaS Database With Parallaxis
+Parallaxis designs and operates cloud infrastructure for B2B SaaS on Postgres, including connection pooling, replicas, and timeout strategies tuned for multi-tenant workloads. If database saturation is causing outages, visit Parallelaxis. in to explore our cloud and development services or talk to our engineers.</p>
+<p>DEV Community — A space to discuss and keep up software development and manage your software career</p>
+<p>Built on Forem — the open source software that powers DEV and other inclusive communities.</p>
+<p>Made with love and Ruby on Rails. DEV Community © 2016 - 2026.</p>
+<p>We're a place where coders share, stay up-to-date and grow their careers.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://www.gimmesomeoven.com/slow-cooker-apple-cider-pulled-pork/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://dev.to/parallaxis_innovatio/database-connection-pooling-and-query-timeouts-for-multi-tenant-saas-l2g" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
