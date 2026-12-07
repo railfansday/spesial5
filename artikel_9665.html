@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>A Practitioner&#x27;s Guide to 6 Enterprise AI Architecture Patterns</title>
+    <title>Hostname Cutovers: Guarding DNS Record Writes With Ownership-Scoped Upsert</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9665.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,18 +15,43 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>A Practitioner&#x27;s Guide to 6 Enterprise AI Architecture Patterns</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-06</p>
+        <h1>Hostname Cutovers: Guarding DNS Record Writes With Ownership-Scoped Upsert</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-07</p>
         
         <div class="article-body">
+            <img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fnbay440jifsqo5s836lp.png" alt="Hostname Cutovers: Guarding DNS Record Writes With Ownership-Scoped Upsert" style="max-width:100%; height:auto; border-radius:8px;">
             
-            
-            
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fnbay440jifsqo5s836lp.png" alt="Hostname Cutovers: Guarding DNS Record Writes With Ownership-Scoped Upsert" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p><p>Built for platform teams moving past POCs: how LiteLLM failover, MCP tool catalogs, and OPA Rego rules keep agents portable and auditable.</p>
-<p>The post <a href="https://towardsdatascience.com/a-practitioners-guide-to-6-enterprise-ai-architecture-patterns/">A Practitioner's Guide to 6 Enterprise AI Architecture Patterns</a> appeared first on <a href="https://towardsdatascience.com">Towards Data Science</a>.</p></p>
+                <p>Default DNS record writes to an ownership-scoped upsert intent for repeatable provisioning, but require an explicit expected state before changing a hostname that already serves traffic. Propagation delay makes a successful write an insufficient cutover signal; the rollback plan must account for clients still reaching either destination.</p>
+<p>TL;DR: Create means absence is required, update means an identified record must already exist, and upsert means reconcile an owned record to its desired state. These are proposed provisioning contracts, not promises about any particular DNS API. For a developer-tools hostname cutover, preserve the previous state, reject unfamiliar records, and gate traffic changes on observed service health.</p>
+<p>The useful question behind “create, update, or upsert as the default for provisioning idempotency in Node.js” is what a repeated job has permission to overwrite. Calling something upsert doesn't establish that permission. A hostname may be in the right zone and still belong to another deployment, while a record with the expected name may have changed since the provisioning worker last inspected it.</p>
+<p>For this runbook, define idempotency as a controller property: repeating the same desired-state request against the same observed state produces either no change or the same authorized change. A Node.js worker can implement that contract, but the contract should survive a runtime migration; the Go example below expresses the decision independently of an SDK. Do not infer atomicity, record identity, or replacement scope from an operation's name. Those belong in the adapter's documented contract.</p>
+<p>Use create when finding an existing record should stop the job for investigation. Use update when absence should stop the job, especially during a cutover where silently recreating a deleted record would conceal a concurrent intervention. Use upsert for ordinary reconciliation only after establishing that the controller owns the complete object it would replace. If ownership is missing, refuse the write.</p>
+<p>The trade-off is an extra read and a conflict path in exchange for a narrower write privilege. Accept that overhead when the alternative is giving a retry permission to redirect an unrelated service.</p>
+<p>Consider an illustrative migration of builds.example.test from one developer-tools gateway to another. The change ticket specifies a previous address, a desired address, a desired TTL of 60 seconds, and a maximum observation window of 20 minutes. These are example planning inputs, not measured propagation times or recommended universal settings. An expired observation window means hold or investigate; it does not prove that every client has adopted the new state.</p>
+<p>A TTL is a caching control, not an application availability SLO. RFC 7489's DNS publication examples include TTL-bearing TXT records, but that mail policy specification does not define a general create/update/upsert API or a hostname migration completion test. Treat it as evidence about the DNS publication surface, and keep the controller guarantees explicit in the implementation. Do not borrow an unrelated standard's authority for a provisioning promise.</p>
+<p>The deployment plan should assume both gateways may receive requests during the transition and should reserve enough capacity for the credible traffic split, including a rollback that makes the old gateway busy again. If that capacity cannot be reserved, the trade-off is slower progression, a smaller migration unit, or a different deployment boundary. Faster writes do not supply spare serving capacity.</p>
+<p>Define the user-facing SLO separately: successful build-status requests, for example, are a more useful signal than the fraction of completed DNS API calls. Choose the acceptable error rate, latency threshold, and observation duration before the cutover, using the service's own objectives. No threshold in this note substitutes for those decisions.</p>
+<p>Keep the observation, ownership check, proposed action, and apply result in the change record. Store the previous value and TTL before any mutation. For this illustrative adapter, the controller owns exactly one address record at the selected name and type; encountering additional records or a different shape must fail validation before this planner runs. Extending the example to a record set requires comparing the entire owned set.</p>
+<p>The following Go function is a pure decision step. It performs no network calls and makes no concurrency guarantee. The surrounding adapter must establish ownership, validate values, and enforce the expected state at apply time through a supported conditional operation or another mechanism that actually excludes competing writers; if it cannot, stop and resolve that boundary before using this path for a live cutover.</p>
+<p>An absent record can yield a create plan here; it still needs an apply operation that preserves the absence precondition. A conflict at apply time is a fresh observation to review, not permission to fall through to an unconditional overwrite. Likewise, after an ambiguous write result, read and reconcile the current state before issuing another mutation.</p>
+<p>There is a deliberate limit: this planner refuses a mismatched owned value without an expected state. Provisioning can converge on an already correct record, but replacing an existing destination requires the cutover authorization. That is the practical distinction between a convenient default and a blanket write privilege.</p>
+<p>Choosing who supplies that surrounding control is a buy-versus-build decision:</p>
+<p>These are evaluation requirements, not claims that every managed service supplies the left column. A shorter implementation is useful only if its guarantees cover the failure mode.</p>
+<p>Start with the destination ready to accept the hostname and its application traffic. Validate the proposed record against the ownership boundary, capture the previous state, and approve the expected-state replacement. If a TTL change is part of the plan, account for the previous published state when choosing when to proceed; writing a shorter TTL is not evidence that earlier observations have disappeared.</p>
+<p>After applying the change, inspect the published DNS state and check resolution from the client environments relevant to the service. Then exercise the application through the hostname. Record the observation point and time with each result, because one successful lookup cannot establish what all users see.</p>
+<p>The serving check matters more than a green provisioning job. For a developer-tools gateway, use a request that proves the destination can perform the intended work, and watch errors and latency at both gateways while the overlap remains possible. Include authentication and any state the request depends on in the readiness criteria. Those are proposed checks for this migration, not claims about an existing deployment.</p>
+<p>Advance only when the agreed observation criteria hold. If evidence is incomplete at the 20-minute example deadline, leave the migration unconfirmed and retain the old gateway's capacity.</p>
+<p>A rollback is another authorized change with propagation exposure. Read the current record, verify it still matches the state this migration installed, and restore the captured previous state only while the same ownership and concurrency conditions hold. A third value indicates a conflict that needs review; blindly restoring the snapshot could undo another operator's change.</p>
+<p>Restoring the previous DNS value does not by itself establish that every request has returned to the old gateway. Continue the application checks, retain the change history, and release capacity only after the rollback's own observation criteria are satisfied. If the previous state was absence, deletion needs an equally explicit authorization and ownership check.</p>
+<p>The operational default is therefore an upsert intent bounded by ownership, with create and update preserving meaningful preconditions. Judge the cutover by serving evidence and the ability to sustain overlap. The write verb alone cannot tell you when it is safe to retire the previous destination.</p>
+<p>DEV Community — A space to discuss and keep up software development and manage your software career</p>
+<p>Built on Forem — the open source software that powers DEV and other inclusive communities.</p>
+<p>Made with love and Ruby on Rails. DEV Community © 2016 - 2026.</p>
+<p>We're a place where coders share, stay up-to-date and grow their careers.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://towardsdatascience.com/a-practitioners-guide-to-6-enterprise-ai-architecture-patterns/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://dev.to/celthyrdusk7341/hostname-cutovers-guarding-dns-record-writes-with-ownership-scoped-upsert-4cdm" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
