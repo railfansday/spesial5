@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Google Is Using Your Search History to Train Its AI, but You Can Stop It</title>
+    <title>Finding a zero-day RCE in Zoom&#x27;s custom video codec</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_3399.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,30 +15,65 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Google Is Using Your Search History to Train Its AI, but You Can Stop It</h1>
+        <h1>Finding a zero-day RCE in Zoom&#x27;s custom video codec</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-08</p>
         
         <div class="article-body">
-            <img src="https://lifehacker.com/imagery/articles/01M8W954C9W12CXSZBC5Z99SWT/hero-image.fill.size_1200x675.jpg" alt="Google Is Using Your Search History to Train Its AI, but You Can Stop It" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://lifehacker.com/imagery/articles/01M8W954C9W12CXSZBC5Z99SWT/hero-image.fill.size_1200x675.jpg" alt="Google Is Using Your Search History to Train Its AI, but You Can Stop It" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            
+            
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>In addition to Lifehacker, her work has been featured on Wirecutter, Tom’s Guide, and ZDNET. Emily has also worked as a travel guide around the U.S. and as a content editor. She has a masters in social work and is a licensed therapist in Utah.</p>
-<p>It's not surprising that Google wants to use as much of your data as it can to train its generative AI, but users are now getting more control over what is and isn't included. Google is adding an opt-out for Search services activity—which includes Google Search, Maps, and Shopping—without having to disable search history entirely.</p>
-<p>Earlier this year, Google announced two new settings for managing how data are collected, used, and stored in user accounts. Search Services History covers saved activity for searches in Search, Maps, Shopping, Flights, Hotels, Translate, and News and includes media uploads, such as images in Google Lens and voice searches. Personalized Recommendations, meanwhile, draws from Search Services History and other stored data to customize your experience across Google apps.</p>
-<p>Search Services History informs search results and recommendations and is also used for training AI models. When these settings initially rolled out, Google allowed users to opt out of media saving, but the only way to block AI training with search data was to turn Search Services History off entirely.</p>
-<p>The new controls, which Google says are rolling out globally "over the coming months," allow you to keep Search Services History on but opt out of generative AI training. Once this setting is available on your account, you'll see it on your Search Services History page and can uncheck the box next to "Allow model training with your Search Services History."</p>
-<p>There are a few things to note about this setting. First, it doesn't prevent previous search history from being used to train Google's AI unless you explicitly delete that data (which you can do via the same Search Services History page). It also doesn't change how Google uses activity from apps that function separately from Search Services History, like Gemini and YouTube. Your search data may also be available for AI training when you connect or use these apps with Search services.</p>
-<p>In my Google settings, model training was enabled by default. A secondary option, "Allow review of saved media," was off by default and greyed out after I disabled model training. You should also just toggle off "Save media," as the keeping it on may still permit Google to use these data for generative AI training. Finally, audit your auto-delete time frame. You can choose between three months, 18 months, and 36 months, and you can manually delete search data at any time.</p>
-<p>Emily Long is a freelance writer based in Salt Lake City.</p>
-<p>Emily Long is a freelance writer based in Salt Lake City.</p>
-<p>Emily Long is a freelance writer based in Salt Lake City.</p>
-<p>Lifehacker has been a go-to source of tech help and life advice since 2005. Our mission is to offer reliable tech help and credible, practical, science-based life advice to help you live better.</p>
-<p>Lifehacker is a federally registered trademark of Ziff Davis and may not be used by third parties without explicit permission. The display of third-party trademarks and trade names on this site does not necessarily indicate
-                    any affiliation or the
-                    endorsement of Lifehacker. If you click an affiliate link and buy a product or service, we may be paid a fee by that merchant.</p>
+                <p>TLDR: Found a Zoom zero-day RCE that is still unpatched.</p>
+<p>I had recently read A Security’s writeup where they used AI to find a Zoom zero-day RCE in under 24 hours. I thought it’d be funny if a human could do the same and time how long it took for comparison.</p>
+<p>I do not recommend anyone else do this, but I ended up working on this for four days straight, starting at 8 am each day and finishing at around 2 am the following morning. In total I estimate I spent about 60 to 70 hours researching.</p>
+<p>So to start with, I went ahead and loaded the Linux zoom binary in IDA Pro. One slight problem: the zoom binary was over 300 Megabytes and ended up taking over 3 hours for my poor laptop to finish loading.</p>
+<p>IDA Pro had found 500 thousand functions, I spent a couple hours digging through it but I could feel my remaining brain cells turning to mush by the second. So I decided to work smarter, not harder.</p>
+<p>I extracted Zoom for the other three platforms (Windows, macOS and Android) and found that they are all modular instead of being one big monolithic executable.</p>
+<p>The nice thing about modular software is that the libraries they use need to “export” the name and location of any functions they intend to use. Zoom’s first-party binaries and libraries export a total of 70 thousand function names and locations across 148 files. This is extremely useful in figuring out what files do what functionality.</p>
+<p>Part way through my four day marathon, one of the files I looked at was zlt.dll.</p>
+<p>I checked the exports and saw several references to a “Decoder” and “Encoder”. Given that Zoom is used for teleconferencing, I figured that zlt.dll was either a video or audio codec.</p>
+<p>So I searched the strings for “codec”, and what do you know, I found a bunch of strings containing stuff like “Width”, “Height”, “Framerate” and reference to a video file format called .yuv. So at this point it was pretty clear zlt.dll is a video encoder/decoder.</p>
+<p>A custom video encoder/decoder made by Zoom is a goldmine for vulnerabilities, it is such a well known issue that in 2025 a $20k bounty was announced if someone was able to make the memory safe (rust) variant of FFMpegs AV1 encoder as quick as the existing C implementation.</p>
+<p>To be precise, this seems to be a custom implementation of an H.264 video decoder/encoder written by Zoom in C++.</p>
+<p>So after a bunch more digging, I found a video-decoder-related (virtual) function table that looked like this:</p>
+<p>In C++ it would look something like this:</p>
+<p>If we follow the “Decode” function down the chain, we find something interesting.</p>
+<p>There are two different types of “frames” we care about in the FrameInit function, an SPS and SEI frame.</p>
+<p>An SPS frame contains metadata for the video frames that follow it, for example it contains the width and height of the video. SEI frames follow an SPS frame and contain additional video metadata such as captions or HDR information.</p>
+<p>For any non SPS frames, the width and height are pulled from the last SPS frame and bitpacked into “picDims”.</p>
+<p>Further through the function, for SPS frames they hardcode a 5120 byte buffer size. For all other frames, the buffer size is set to 2 * Width * Height that the previous SPS frame specified.</p>
+<p>This size is then passed into sub_180097D90 which allocates the memory for the frame to be loaded into.</p>
+<p>The problem with this is that attackers could trigger a buffer overflow in two separate ways.</p>
+<p>Now to be completely honest, this is where my skills start to run dry. Binary exploitation is by far my biggest weakness.</p>
+<p>In CTFs I have been able to find the vulnerable code, but I never seem to be able to turn that into a shell. So I at this point, turn to a Chinese LLM model to help PoC this so I can report it to Zoom.</p>
+<p>What the Chinese model (no not Alice Huang) came up with was actually pretty smart. After the video frame in loaded in the buffer, is it then parsed by a subsequent function.</p>
+<p>What you could do is overwrite the vtable that pointed to that function’s location with the location of malicious shellcode, which you could also embed in the malicious video frame.</p>
+<p>After the buffer is overflowed with our malicious payload, it gets “parsed” but execution instead jumps into our malicious shellcode. Once that happens, you could do anything such as launching calculator, or installing remote access software onto their system.</p>
+<p>GLM managed to create a shoddy proof of concept that would load Zoom into memory and then jump execution to the decoder function with a malicious video frame as the input. This would reliably run shellcode and lead a Linux command of my choice to run.</p>
+<p>The obvious next step is to trigger this live, and remotely from a different device. This, unfortunately, is where issues started to occur.</p>
+<p>This specific path to trigger the vulnerable decoder requires a setting called “Scalable Video Coding” to be enabled. This is where anyone in the meeting can upload multiple different video “layers”.</p>
+<p>Each layer has a different video quality, such as 1080p, 720p and 360p. Other clients in the meeting can choose which video quality they want to receive. This allows for flexibility, as some people may have better or worse internet connections than others.</p>
+<p>The problem is that Zoom’s servers decide if, per client, the multi-layer path is enabled. There is almost zero transparency on what is required for Zoom to enable this.</p>
+<p>My best guess is that it depends on the quality of your internet connection, and how powerful your computer is.</p>
+<p>I spent about two weeks all up, and even with the help of the LLMs I was not able to get Zoom to enable SVC in a real meeting. I assume it was because my laptop had a pretty weak iGPU or because my internet is really slow.</p>
+<p>I did not realise this until writing this up, but Zoom on macOS does not require SVC to be enabled for the vulnerable parser to be used. It’s still not of any use though as I don’t own a Mac and am not going to buy one just for this.</p>
+<p>I reported this four months ago in August, and given that I wasn’t able to trigger this remotely I was not expecting a bug bounty payout. Or even if I did, I was not expecting to get the full $50k payout.</p>
+<p>So anyhow, I reported this and basically showed that I could get remote code execution locally by injecting a malicious video frame into the decoder function. But I couldn’t do it remotely because of the SVC bit not being enabled, and asked Zoom for what the requirements were to enable it and if they could tell me I would return with a full proof of concept.</p>
+<p>Client does not have an overflow issue. The POC invokes the encoding interface directly via a hook, thereby bypassing the pre-encoding stream check;</p>
+<p>(and closed the report as Informative - Closed)</p>
+<p>In short, Zoom was saying that this buffer overflow was not exploitable because the attacker does sanitisation before encoding the video to make sure that it’s not corrupted in any way.</p>
+<p>The problem is that this does not matter in the slightest, as any real attacker can just bypass or disable any client side sanitisation.</p>
+<p>I confirmed that there was no sanitisation that I had missed on the victim’s end, and there is nothing that would prevent a custom crafted video frame from reaching them.</p>
+<p>So I responded to Zoom explained the above, and asking again for the preconditions for the multi-layer video codec to be enabled (they did not respond the first time).</p>
+<p>They ghosted me for another month, so I asked again and also said that I would be writing this up since they had closed the report and were not planned to fix this issue.</p>
+<p>They responded to me within 48 hours saying I needed approval for my writeup, while again ignoring the other parts of my message. So clearly they were reading my messages but did not care enough to respond to the other stuff.</p>
+<p>Even if there was sanitisation when receiving and parsing video frames (which there isn’t), I still consider it bad practice to leave a buffer overflow in your video decoder. If it’s not exploitable now, it may be exploitable in a year or two when other parts of the code change, so it’s just a ticking time bomb.</p>
+<p>While I understand Zoom not being willing to pay out a bug bounty, I still think that their unwillingness to communicate or fix these issues to be unprofessional and somewhat concerning.</p>
+<p>At the time of writing, this vulnerability is still present in the latest version of Zoom for Android, Linux, MacOS and Windows.</p>
+<p>At a minimum, I hope that this knowledge will empower you to make the choice on if you wish to continue to use software that has deliberately unpatched vulnerabilities live in it.</p>
+<p>If you would like to support me, consider buying me a coffee here.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://lifehacker.com/tech/google-from-using-your-search-history-to-train-its-ai?utm_medium=RSS" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://mrbruh.com/zoom/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

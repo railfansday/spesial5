@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Distributed LLM Training Across Metros: Streaming DiLoCo in MaxText</title>
+    <title>Choosing the Right Browser Storage for JavaScript Applications: localStorage, sessionStorage, and IndexedDB</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_10144.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,37 +15,86 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Distributed LLM Training Across Metros: Streaming DiLoCo in MaxText</h1>
+        <h1>Choosing the Right Browser Storage for JavaScript Applications: localStorage, sessionStorage, and IndexedDB</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-08</p>
         
         <div class="article-body">
-            <img src="https://storage.googleapis.com/gweb-developer-goog-blog-assets/images/Dilco_header.2e16d0ba.fill-1200x600.jpg" alt="Distributed LLM Training Across Metros: Streaming DiLoCo in MaxText" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://uploads.sitepoint.com/wp-content/uploads/medium_Browser_Storage_Infographic_Workspace_2e9d7bfd83.png" alt="Choosing the Right Browser Storage for JavaScript Applications: localStorage, sessionStorage, and IndexedDB" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://storage.googleapis.com/gweb-developer-goog-blog-assets/images/Dilco_header.2e16d0ba.fill-1200x600.jpg" alt="Distributed LLM Training Across Metros: Streaming DiLoCo in MaxText" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://uploads.sitepoint.com/wp-content/uploads/medium_Browser_Storage_Infographic_Workspace_2e9d7bfd83.png" alt="Choosing the Right Browser Storage for JavaScript Applications: localStorage, sessionStorage, and IndexedDB" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Traditionally, training state-of-the-art Large Language Models (LLMs) relies on a monolithic cluster of accelerators, where all devices are collocated and tightly coupled via high-bandwidth to constantly synchronize gradients. However, physical and cost constraints make scaling a single slice increasingly difficult.</p>
-<p>To scale further, we can connect multiple compute slices across geographically distributed datacenters. However, when training across multiple datacenters over wide-area networks (WAN), standard data-parallel training suffers from severe network stalls because slow WAN transfers cannot be fully overlapped with computation.</p>
-<p>To address this, the Google DeepMind and Google Research teams developed DiLoCo (Distributed Low-Communication), a distributed optimization algorithm designed to make training resilient to these low-bandwidth, high-latency connections. In this blog post, we discuss the core concepts of DiLoCo, how it is implemented in MaxText (Google's open-source JAX-based LLM training framework), and the performance benefits it brings to large-scale LLM training on Google Cloud.</p>
-<p>DiLoCo was introduced by Google DeepMind in the paper DiLoCo: Distributed Low-Communication Training of Language Models. Instead of synchronizing gradients across all devices at every single training step (as in standard Data Parallelism), DiLoCo partitions training across M independent compute groups, referred to as learners, and allows each learner to perform many local optimization steps independently before communicating across groups.</p>
-<p>Despite communicating significantly less frequently (by a factor of H, e.g., 1-2 orders of magnitude less) than standard synchronous training, DiLoCo has been shown to achieve comparable convergence and model quality.</p>
-<p>The Vanilla DiLoCo described above reduces total communication volume by a factor of H, however, all learners still transmit their weight deltas for the entire model all at once at every H-th step. On a thin network pipe, that full-model transfer creates a large periodic stall every H steps. This issue is alleviated by Streaming DiLoCo, which is described in the next section.</p>
-<p>In multi-slice training, communication within a single slice is handled by high-speed Inter-Chip Interconnects (ICI). When scaling to multiple slices, synchronization across slices must traverse the Data Center Network (DCN) or, if the slices are geographically distributed, wide-area networks (WAN).</p>
-<p>Within a single datacenter, DCN bandwidth is high enough that JAX and XLA can often hide standard Data Parallel all-reduce collectives by overlapping gradient communication with backward-pass computation. Across datacenters or congested links, however, bandwidth drops and latency rises sharply. Standard DP stalls at every step waiting for global gradient synchronization, collapsing Model FLOPS Utilization (MFU).</p>
-<p>Streaming DiLoCo eliminates this synchronization stall by partitioning the model's parameters into P disjoint fragments. Over the course of H steps, every single fragment in the model is synchronized exactly once, achieving the exact same outer-loop cadence as vanilla DiLoCo without spiky bandwidth utilization.</p>
-<p>Using a roofline model (similar to the JAX Scaling Book), we can calculate the network bandwidth required to prevent communication stalls for a model with ∣Θ∣ parameters (at b bytes per parameter, e.g., b=2 for bfloat16) and per-step compute time tstep=tfwd+tbwd. For example, the standard Data Parallel algorithm transfers 2∣Θ∣b bytes per sync via an all-reduce collective, which is a distributed reduce-scatter where each node reduces a different part, followed by an all-gather so all participants receive all parts. To achieve zero communication stalls, we overlap the reduce-scatter of the gradients with the backward pass, which produces them and takes tbwd time. Therefore, the peak required bandwidth is Bdp ≈ 2∣Θ∣b / tbwd.</p>
-<p>Worked Example (Qwen3-32B in bfloat16, tstep​≈6.2s, P=H=65):</p>
-<p>To evaluate distributed efficiency under realistic network bottlenecks, we benchmarked Qwen3-32B (64 decoder layers, partitioned into P = 65 fragments with H = 65) across 2× TPU v5p-32 slices (dcn_diloco_parallelism=2) using built-in Linux traffic-control (tc) bandwidth shaping to limit inter-slice bandwidth across three network regimes: Unthrottled (Line Rate), 30 Gbit/s aggregate (Moderate Congestion), and 10 Gbit/s aggregate (Severe Congestion).</p>
-<p>A common question with low-communication training is whether allowing learners to train independently between synchronizations degrades model quality—especially on Mixture-of-Experts (MoE) architectures, where independent updates could cause expert routers to drift apart.</p>
-<p>We evaluated Streaming DiLoCo against synchronous Data Parallel pre-training across two MoE architectures in MaxText (Qwen3-30B-A3B and Gemma4-26B-A4B) over 4,000 training steps:</p>
-<p>Empirical results confirm that Streaming DiLoCo preserves—and even slightly improves—validation loss:</p>
-<p>MaxText provides a native JAX and Flax NNX implementation of both Vanilla and Streaming DiLoCo—requiring no external central parameter servers.</p>
-<p>You can enable Streaming DiLoCo in your MaxText YAML configuration or CLI overrides by setting enable_diloco: true and enable_streaming_diloco: true. As a best practice, set both num_diloco_fragments (P) and diloco_sync_period (H) to N_layers + 1 so that exactly one fragment is synchronized per training step (Δh = 1):</p>
-<p>In MaxText, diloco.py splits each global batch across the M learners so each learner processes GBS / M tokens per step. To overlap cross-slice communication with TPU computation in Streaming DiLoCo, weight deltas for the scheduled fragment are offloaded to M-way sharded syncer workers running on the learner host CPUs. Rather than routing through a single central coordinator, the host-CPU syncer shards execute a distributed all-reduce across the network in the background to average the fragment deltas while the TPUs continue running inner-loop training steps. Each syncer shard then applies the outer Nesterov momentum update locally and writes the updated fragment weights back to its colocated TPU learner. To dive deeper or launch your first run:</p>
-<p>Streaming DiLoCo in MaxText decouples large-scale LLM pre-training from the requirement of a single, monolithic, high-bandwidth fabric. By combining use of an inner and outer optimizer with fine-grained parameter streaming, engineering teams can pool TPU slices across congested datacenter networks or geographically distributed metros—sustaining high hardware utilization without compromising model convergence. Streaming DiLoCo is available today in MaxText v0.2.5 on PyPI, the corresponding Docker images and on GitHub main. Try it today for experimenting with distributed training workloads.</p>
-<p>Catch token misuse with Agent Anomaly Detection</p>
-<p>Longitudinal simulations for evaluating AI health agents</p>
+                <p>Stay up to date with AI tools, model releases, and developer workflows that matter.</p>
+<p>Modern web applications often need to remember information between page visits. A website might save a user's theme preference, temporarily preserve form data, or store records that need to remain available when the internet connection is interrupted.</p>
+<p>JavaScript provides several browser storage options for handling these requirements. However, choosing the wrong storage mechanism can create performance problems, unnecessary complexity, and security risks.</p>
+<p>For example, storing a small display preference does not require a database. On the other hand, an application that manages hundreds of structured records may quickly outgrow the capabilities of localStorage.</p>
+<p>Understanding the differences between browser storage technologies helps developers make better architectural decisions. This guide explores three commonly used options, demonstrates how to implement them, and explains when each one makes sense.</p>
+<p>Browser storage allows web applications to save information on a user's device rather than requesting the same information from a server every time.</p>
+<p>localStorage: Stores small amounts of data that remain available across browser sessions.</p>
+<p>sessionStorage: Stores information for the duration of a browser tab's page session.</p>
+<p>IndexedDB: Provides a client-side database for managing larger amounts of structured information.</p>
+<p>Although all three options store information in the browser, they have different capabilities and limitations.</p>
+<p>The following table summarizes their main differences.</p>
+<p>The right choice depends on the amount of information, how long it needs to remain available, and how the application will use it.</p>
+<p>localStorage is part of the Web Storage API. It provides a straightforward way to save small pieces of information in the browser.</p>
+<p>A common example is remembering a user's preferred theme.</p>
+<p>Consider a website that allows visitors to switch between light and dark modes. Instead of asking them to select their preference every time they return, the application can save the selection.</p>
+<p>The stored value remains available after the browser is closed and reopened, unless the user or application removes it.</p>
+<p>You can also update or delete stored information:</p>
+<p>One limitation of localStorage is that it stores values as strings. Developers who need to save objects or arrays must convert them into JSON first.</p>
+<p>This approach is useful for saving relatively small settings and preferences.</p>
+<p>However, developers should handle invalid JSON and storage exceptions in production applications. They should also avoid storing passwords, payment details, or sensitive authentication information in localStorage.</p>
+<p>Not every piece of information needs to remain available permanently.</p>
+<p>Consider a registration form with several fields. A visitor enters their name and email address but accidentally refreshes the page.</p>
+<p>Without temporary storage, the entered information might disappear.</p>
+<p>sessionStorage can help preserve this information during the current page session.</p>
+<p>Unlike localStorage, sessionStorage is associated with a particular browsing context. Its data normally remains available while the tab is open and is cleared when that page session ends.</p>
+<p>A practical use case is a multi-step application form.</p>
+<p>For example, a visitor might complete the first step of a form, move to the second step, and then return to the previous step. The application can retrieve the saved information instead of asking the visitor to enter everything again.</p>
+<p>Developers can also remove temporary information when it is no longer needed:</p>
+<p>One important distinction is that sessionStorage is not a secure storage mechanism. Sensitive information should not be placed there simply because its lifetime is shorter.</p>
+<p>localStorage and sessionStorage are useful for simple key-value information, but they are not designed for managing complex datasets.</p>
+<p>For applications that need to store structured records, IndexedDB provides a more suitable option.</p>
+<p>IndexedDB is an asynchronous browser database API. It supports transactions, object stores, indexes, and structured data.</p>
+<p>For example, consider an offline task management application. Each task might contain several properties:</p>
+<p>An application might need to store hundreds of these records and retrieve them based on their IDs or other properties.</p>
+<p>IndexedDB supports this type of requirement.</p>
+<p>The following example demonstrates how to open a database and create an object store:</p>
+<p>The indexedDB.open() method requests access to a database. If the database does not exist, the browser creates it.</p>
+<p>The onupgradeneeded event is used to create or update the database structure.</p>
+<p>Once the database is available, developers can create transactions to add, retrieve, update, and delete records.</p>
+<p>For a more detailed explanation of object stores, database transactions, and IndexedDB implementation, see SitePoint's guide on storing data in the browser with IndexedDB.</p>
+<p>IndexedDB is particularly useful when an application needs:</p>
+<p>To store structured records rather than simple preferences.</p>
+<p>To manage larger collections of information.</p>
+<p>To perform database operations asynchronously.</p>
+<p>It is worth remembering that browser storage is not a permanent backup. Users can clear website data, browsers can evict stored information under storage pressure, and storage availability varies by browser.</p>
+<p>Applications that need reliable long-term records should maintain an appropriate server-side backup.</p>
+<p>Choosing a storage mechanism should involve more than looking at how much information it can hold.</p>
+<p>Developers should also consider how frequently the application reads and writes data, whether operations need to be asynchronous, and whether records require more complex organization.</p>
+<p>For example, localStorage operations are synchronous. Reading or writing large amounts of information can block the browser's main thread.</p>
+<p>IndexedDB performs its operations asynchronously, making it more appropriate for larger datasets.</p>
+<p>These are starting recommendations rather than strict rules. The actual implementation should depend on the application's data model and user requirements.</p>
+<p>Even though browser storage APIs are relatively straightforward, incorrect implementation can create problems.</p>
+<p>Storing sensitive information: Browser storage is accessible to JavaScript running on the same origin. A cross-site scripting vulnerability can expose stored information. Avoid storing passwords, secret API keys, or sensitive authentication tokens in Web Storage.</p>
+<p>Ignoring storage limits: Browser storage is subject to quotas and browser-specific policies. Applications should handle failed writes and storage exceptions instead of assuming every operation will succeed.</p>
+<p>Saving unnecessary information: Storing duplicate or outdated records increases complexity. Remove data that the application no longer needs.</p>
+<p>Using localStorage for large datasets: Because Web Storage is synchronous and string-based, it is not an ideal solution for large collections of structured records.</p>
+<p>Ignoring data validation: Information retrieved from browser storage should not automatically be trusted. Validate stored values before using them, particularly when they influence application behavior.</p>
+<p>Developers should also remember that client-side storage is not a replacement for server-side authorization or database validation.</p>
+<p>Before implementing browser storage, identify what information the application needs to preserve.</p>
+<p>Does the information need to survive browser restarts?</p>
+<p>Does the application need to store simple strings or structured records?</p>
+<p>Will the application frequently read and update large amounts of information?</p>
+<p>Does the data need to be synchronized with a server?</p>
+<p>The answers will help determine which API fits the application.</p>
+<p>For official implementation details, the MDN Web Docs guide to the IndexedDB API provides useful information about database creation, transactions, object stores, and browser support.</p>
+<p>Browser storage plays an important role in modern JavaScript development. It allows applications to preserve user preferences, maintain temporary information, and manage structured datasets without making every operation dependent on a server request.</p>
+<p>localStorage is suitable for small persistent values, while sessionStorage works well for information associated with a particular browsing session. IndexedDB offers more advanced capabilities for applications that need to manage larger collections of structured data.</p>
+<p>The best approach is to choose storage based on the application's actual requirements rather than using the same solution everywhere.</p>
+<p>By understanding the differences between these APIs, developers can build more efficient browser-based applications and make better decisions about how client-side data should be managed.</p>
+<p>Get the freshest news and resources for developers, designers and digital creators in your inbox each week</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://developers.googleblog.com/distributed-llm-training-across-metros-streaming-diloco-in-maxtext/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.sitepoint.com/choosing-the-right-browser-storage-for-javascript-applications-localstorage-sessionstorage-and-indexeddb/?utm_source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

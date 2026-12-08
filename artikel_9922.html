@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>How I Found an RCE on www.google.com</title>
+    <title>Jun Kim, oMLX creator and maintainer, joins Hugging Face to support the MLX community</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9922.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,50 +15,29 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>How I Found an RCE on www.google.com</h1>
+        <h1>Jun Kim, oMLX creator and maintainer, joins Hugging Face to support the MLX community</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-08</p>
         
         <div class="article-body">
-            <img src="https://simonkoeck.com/og/google-formbox-django-template-rce.png" alt="How I Found an RCE on www.google.com" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://huggingface.co/blog/assets/omlx/omlx-hf.jpg" alt="Jun Kim, oMLX creator and maintainer, joins Hugging Face to support the MLX community" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://simonkoeck.com/og/google-formbox-django-template-rce.png" alt="How I Found an RCE on www.google.com" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://huggingface.co/blog/assets/omlx/omlx-hf.jpg" alt="Jun Kim, oMLX creator and maintainer, joins Hugging Face to support the MLX community" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>A Google form compiled my answers as Django templates. From there, a Python generator led to every loaded module, the garbage collector handed me a Datastore token, and a self-deleting form definition ran my Python on www.google.com.</p>
-<p>It started with a Content Security Policy. The CSP on www.blog.youtube listed a submission URL under services.google.com/fb/. The root of services.google.com looked like a static site, but /fb/ answered with headers from a separate App Engine application, so I focused on /fb/.</p>
-<p>That application is Formbox, a service Google uses to host simple web forms, such as newsletter sign-ups and contact forms. The YouTube blogâs CSP allowed it because the blog sends a form submission there. Each form is a record in Datastore. Formbox renders the form, validates the answers, and stores the submission, including uploaded files. Some forms also pass submissions on to Marketo or Salesforce.</p>
-<p>I requested nonexistent paths, a missing form name, and a live form, and compared the responses. The differences gave me the route:</p>
-<p>Both methods worked without authentication. When the token field had the expected shape but an invalid value, validation failed and Formbox showed the form again with my input in it.</p>
-<p>That error page was a good test bench. I could change one field at a time and see what Formbox did with it.</p>
-<p>A template is a page with placeholders that the server fills in before sending the result. Thatâs safe as long as user input only goes into the placeholders. If user input becomes part of the template itself, the user can write their own placeholders, and the server evaluates them. This is called server-side template injection (SSTI).</p>
-<p>I started with plain HTML. <, >, &, and quotes all came back escaped. Django template syntax came back evaluated:</p>
-<p>The |add:7 filter syntax pointed to Django. Formbox was compiling my answer as a Django template, so escaping the HTML output couldnât help.</p>
-<p>The HTML escaping still got in the way, because it also changed quotes, so I couldnât write strings like "hello" inside my template.</p>
-<p>Formbox also registered a custom tag library called csp_render. Its render_csp tag renders a value as a template. I used one field to load the library and point the tag at a second POST parameter of the same request, one that wasnât a form field:</p>
-<p>form.data holds the raw submitted values, so the tag compiled payload as a fresh template, unescaped and with Formboxâs full context.</p>
-<p>In a Django template, {{ user.name }} reads name from user. If name is a method that takes no arguments, Django calls the method and uses the result. Lookups chain, so a.b.c resolves one step at a time.</p>
-<p>Djangoâs protections are narrow. Django blocks names that start with _, and wonât call methods marked with alters_data. Everything else on an object is reachable, so what matters is which objects the template can see.</p>
-<p>One of those objects was form.renderer.engine.engine.dirs.0, a Python pathlib.Path pointing at Formboxâs template folder. Path objects can list folders and read files, and Django called those methods for me:</p>
-<p>I confirmed reads of /etc/hostname, /proc/self/cmdline, /proc/version, and /proc/self/environ. These reads used the Path object directly, so the path restriction in Djangoâs {% include %} loader never applied. I also read Formboxâs Python source, which contained embedded production credentials.</p>
-<p>Another object was form_meta, the Datastore record for the form being shown. Its methods worked the same way:</p>
-<p>all() queries every form, so the template reached other formsâ stored settings without going through their access checks. I checked those records for the presence of Marketo client secrets, Salesforce configuration, and password-protected form settings.</p>
-<p>So far the template could only read. Next I looked for something in reach that could do more.</p>
-<p>That came from iterdir. When Django called iterdir, Python returned a generator, an object that produces values one at a time. A generator keeps a reference to its execution frame, and the frame holds the global variables of pathlib, the module where iterdir is defined. Those globals include sys:</p>
-<p>Neither gi_frame nor f_globals starts with _, so Django allowed both. Each step is documented Python behavior (generators, frames, sys.modules). Through sys.modules, the template could now reach any module Formbox had loaded, including its Datastore client and Pythonâs garbage collector.</p>
-<p>The template looped over sys.modules, found the Datastore client module by name, and started and rolled back a transaction. A shortened version:</p>
-<p>Django called Client, transaction, begin, and rollback as it resolved each name. The rollback meant no data changed, but the transaction made the client refresh its application credential.</p>
-<p>To find that credential, the template used the gc module. gc.get_objects() returns the objects tracked by Pythonâs garbage collector. The template searched a limited slice of that list for a credential with a valid token and printed the candidates into the page between marker strings. My local script checked each candidateâs scopes with Googleâs token-info endpoint and kept the Datastore-scoped token in memory.</p>
-<p>The Formbox source showed that forms are loaded from Datastore, and when a formâs form_definition_raw is empty, its stored form_definition is passed to eval:</p>
-<p>eval runs a string as Python code, so Datastore write access meant code execution in Formbox. The token worked against the Datastore API from outside Formbox. I generated a random form name, confirmed it didnât exist, and inserted a form under that name. The new formâs form_definition_raw was [], and its form_definition held my Python code.</p>
-<p>eval accepts a single expression, not statements, so the whole payload had to fit in one expression. It used a lambda with __import__() for the modules it needed, a tuple to run its steps in order, and [-1] to return the form fields Formbox expected. forms didnât need an import, because it was already in scope where Formbox called eval. The core of the payload, with repeated fields and import paths left out:</p>
-<p>When Formbox loads this form, the expression:</p>
-<p>PROOF_ID and UID_MARKER stand for random strings my script filled in. The real payload also hex-encoded the hostname and Python version so they survived rendering. As a fallback, my scriptâs finally block deleted the entry after checking that it was still the form my script created.</p>
-<p>On services.google.com, the template injection exposed a credential for google-formbox@appspot.gserviceaccount.com with the cloud-platform scope. A permissions check returned 58 granted permissions in the google-formbox project, covering Datastore, Cloud Storage, Cloud SQL, Kubernetes secrets, Artifact Registry, deployment services, and service-account operations.</p>
-<p>The Cloud permissions are only part of the picture. Formbox isnât a customer App Engine app. Itâs a first-party Google deployment, and its Python modules live under Googleâs internal google3 source tree. Internal Google App Engine deployments like this often have access to Stubby, Googleâs internal RPC system. Thatâs the real impact of code execution here: code running inside Formbox could potentially call internal Google services directly, beyond anything the service accountâs Cloud permissions allow. I stopped at the proof above and didnât make any Stubby calls, so I canât say which internal services this instance could reach.</p>
-<p>Googleâs fix closes the first step. Formbox now treats form answers as plain text on both services.google.com and www.google.com. Submitting {{ 6|add:7 }} returns {{ 6|add:7 }}, and the csp_render payload comes back as the tag text, unrendered. Without that first render, the rest of the chain canât be reached through the form.</p>
-<p>Normal Google Applications (T2), remote server-side code execution. The bug was reachable through www.google.com (Tier 1), but Google rated the RCE by the permissions it could operate with, which matched Tier 2.</p>
-<p>Thanks to the Google Bug Hunters team and the Formbox engineers for investigating and fixing this issue.</p>
+                <p>We are super excited to welcome Jun as our newest team member 🔥. We are completely invested in local AI, and MLX is a central piece of the ecosystem. We are delighted that Jun chose us to set up home and continue contributing to MLX.</p>
+<p>MLX is Apple's framework for local AI, especially optimized for Apple Silicon. We are big MLX supporters since it was the Christmas present from Awni and Angelos in 2023, and proud that Hugging Face is the Hub where people find MLX models and contribute their own. Usage of open, local AI is accelerating, and we believe in a healthy ecosystem where people can find the tools that work for them.</p>
+<p>Stability, and hopefully faster development! Graduating from a side job to a fully maintained and funded project will allow Jun to better guide the contributors and build for the long-term. oMLX stays Apache 2.0, and Jun keeps leading it as before.</p>
+<p>Our end goal is to unblock the community to run local AI in any shape or form, and provide the tools and building blocks to make that happen. We expect oMLX to serve as a testbed for new ideas, while leveraging the foundational work of the dependencies it already relies upon, such as mlx-lm or mlx-vlm. We believe that strong modeling and inference libraries help the community, so we'd love to upstream work to wherever it makes sense. We have been collaborating with many projects mlx-lm, mlx-vlm, LMStudio, and we hope we can strengthen the relationship with Cheng, Prince, Yagil, and their teams to better serve the community together.</p>
+<p>Concretely, one focus area is the quick transition from a transformers model definition to a reference MLX implementation that can be consumed by different engines, so each one can focus on the unique features they provide. The transformers library has become the reference for ML model definitions, we want to streamline the process to make new transformers models run on MLX.</p>
+<p>We are incredibly excited about the future.</p>
+<p>The omlx GitHub repository seems deleted. Any new url ?</p>
+<p>Yep, seeing this too. Just needed a dmg for a friend, but no luck today.</p>
+<p>Kudos!!! Excited for this chapter for ya.</p>
+<p>Welcome! Was totally expected and well deserved</p>
+<p>Jundot replied to me that he likely got autobanned shortly after posting this exact information in the repository Discussions - likely an overzealous github/microslop moderation bot. Let's hope he gets it back soon.I managed to sync my repo with the github fork-network right after it got banned, so you can grab the newest code at zviratko/omlx temporarily until it gets resolved.</p>
+<p>How would it impact supporting other MLX inference engines and tools like mlx-optiq?</p>
+<p>Great, just like the Groq "acquihire".  Can't beat em? Buy em</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://simonkoeck.com/writeups/google-formbox-django-template-rce" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://huggingface.co/blog/omlx" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
