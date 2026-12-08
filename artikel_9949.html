@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Benchmarking MoE Training on Ironwood, Part 2: Pursuing peak performance</title>
+    <title>If you use Tokio, you should override the default allocator</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9949.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,63 +15,225 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Benchmarking MoE Training on Ironwood, Part 2: Pursuing peak performance</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-07</p>
+        <h1>If you use Tokio, you should override the default allocator</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-08</p>
         
         <div class="article-body">
-            <img src="https://storage.googleapis.com/gweb-developer-goog-blog-assets/images/part_2_header.2e16d0ba.fill-1200x600.jpg" alt="Benchmarking MoE Training on Ironwood, Part 2: Pursuing peak performance" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://storage.googleapis.com/gweb-developer-goog-blog-assets/images/part_2_header.2e16d0ba.fill-1200x600.jpg" alt="Benchmarking MoE Training on Ironwood, Part 2: Pursuing peak performance" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            
+            
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>To benchmark mixture-of-experts (MoE) training on Ironwood (TPU7x), Google Cloud's seventh-generation TPU, we ran DeepSeek-V3 671B pretraining across 2,048, 4,096, and 8,192 chips achieving 4,997, 4,790, and 3,689 tokens/sec/chip and an effective model FLOPs utilization (EMFU) of 57%, 55%, and 45%, respectively.</p>
-<p>This post builds on Part 1, which showed that Ironwood can scale DeepSeek-V3 training to 8,192 chips connected entirely by ICI, and laid the groundwork with FP8 quantization and custom kernels. However, as we scaled from 2k to 8k chips, each device processed fewer sequences per step, so the TensorCores often sat idle during ICI communication and per-chip throughput dropped.</p>
-<p>In this post, we show how we eliminated those stalls by fully utilizing Ironwood's ICI while pushing memory and compute efficiency even further. First, we introduce batch-split scheduling, which keeps ICI links saturated and hides both token and weight communication under compute even at 8,192 chips. With communication no longer stalling the chip, we turn to memory and compute efficiency. We cut high-bandwidth memory (HBM) usage by sizing ragged MoE activation buffers for the tokens that actually exist, and we eliminate wasted HBM traffic, such as unpacking low-precision tokens and relayout copies, so that HBM bandwidth goes to useful work. Finally, we push our custom kernels further by fusing data movement and quantization directly into the grouped matmul (GMM) and attention kernels to keep the TensorCores running at peak efficiency.</p>
-<p>The post wraps up with our takeaways for anyone pretraining a large MoE model on TPUs. Without further ado, let's dive in!</p>
-<p>Speeding up end-to-end pretraining means pushing strong scaling as far as possible. The global batch is fixed, so adding chips divides the same work more finely (Figure 1). Each chip however still needs to do almost the same amount of communication, even though compute is decreasing. This communication is hardest to hide at 8,192 chips, where each device processes a per-device batch size (PDBS) of just one sequence per step in our benchmark.</p>
-<p>Two kinds of communication have to overlap with that shrinking amount of compute per device:</p>
-<p>The problem is that reducing one kind of communication increases the other. If we increase the EP degree, the experts are spread over more devices, so each device has fewer weights to all-gather, but the tokens then have to travel across a larger group of devices. On Ironwood's 3D torus, that traffic takes multi-hop paths around a ring, so its cost grows with the size of the EP group. This means that at 8,192 chips, there is no EP degree that hides both kinds of communication without batch-split scheduling (Figure 2). If we use low EP, the weight all-gather for the next layer takes longer than the current layer's compute. If we use high EP, the weight all-gather fits, but dispatch and combine can no longer be overlapped under expert computation, which is typically how they are hidden.</p>
-<p>Since we need high EP to make the weight communication fit under each layer's computation, we need a way to hide token communication under more than just expert computation. Batch-split scheduling is how we do this.</p>
-<p>We can simplify an MoE layer to four main stages: attention, token dispatch, expert computation, and token combine. These four stages form one dependency chain, where each stage needs the previous stage's output. The layer weights also need to be all-gathered at some point before being used in the layer. We build the batch-split schedule up from these parts one step at a time.</p>
-<p>Start with a single sequence per device and no pipelining (Figure 3), where each layer all-gathers its weights right before they are needed. The TensorCore sits idle while waiting for either the weights to be all-gathered or the tokens to be communicated (or both!). Thus, neither the TensorCore nor the SparseCores, which handle the token and weight communication over ICI, are well utilized.</p>
-<p>Pipeline the weight all-gathers across layers (Figure 4). Because the weights are known at the beginning of the training step, we can prefetch the next layer's weights on SparseCore 1 while the current layer runs. Weight communication now finishes completely under the layer's computation, removing all weight stalls from the critical path. The TensorCore now only waits for token dispatch and combine.</p>
-<p>Split each device's batch into two microbatches, each half the size (half a sequence at PDBS 1; see "Final sharding scheme" for how attention handles this), and run them one after the other (Figure 5). Every stage is now half as long, but each microbatch still waits for its own tokens, so the layer takes as long as before. What the split gives us is two chains that do not depend on each other.</p>
-<p>Interleave the two microbatches, offset by one stage (Figure 6). While microbatch 0's tokens are being dispatched, the TensorCore runs microbatch 1's attention. While microbatch 1's tokens are dispatched, it runs microbatch 0's experts, and microbatch 0's results are combined while microbatch 1's experts run. Each of those transfers now has a full stage of the other microbatch's compute to hide under. Only microbatch 1's combine is left exposed, because the layer has no compute left to run.</p>
-<p>Shift the next layer's microbatch 0 (MB0) attention to execute at the end of the current layer during microbatch 1 (MB1) combine (Figure 7) to eliminate all TensorCore idle time! Now, every token transfer is hidden, and we get full utilization of both the TensorCore and the SparseCores. The next layer's attention weights are now needed before the rest of its weights, so we all-gather them first.</p>
-<p>Figure 8 summarizes the four steps by putting them on the same time axis. Without batch-split scheduling, the TensorCore and both SparseCores sit idle for part of every layer. In the last step, which is the full batch-split schedule, all three are busy the whole time, and the same layer finishes much sooner. The backward pass uses a similar pattern in reverse, along with reduce-scattering the weight gradients in a pipelined fashion to fully hide weight communication.</p>
-<p>Because token communication can now hide under the whole layer with batch-split scheduling, we can afford a higher EP degree at PDBS 1. The final sharding scheme on Ironwood's 3D torus (X×Y×Z) is therefore (Figure 9):</p>
-<p>At PDBS 1 there is only one sequence to split into two microbatches for batch-split scheduling on each device, so each microbatch is half a sequence. Because batch-split scheduling requires both microbatches to be independent, they must come from different sequences, so each device actually processes two half-sequences rather than one full sequence.</p>
-<p>Because attention needs a whole sequence, we need to shard the attention phase by at least two. We chose to shard attention heads across the two chiplets of each chip, all-gather the compressed attention latents over the D2D link, and split the work by attention head: each chiplet computes 64 of the 128 heads. The D2D link is extremely fast, so this incurs minimal overhead.</p>
-<p>XLA schedules a program for good general-case performance, but it has no notion of two microbatches that must interleave, so we had to enforce this schedule ourselves. To implement the batch-split schedule in JAX and XLA, we had four main problems to solve.</p>
-<p>First, we need to stagger the two microbatches and ensure XLA does not fuse the computation of the two microbatches back together. We split each layer's forward pass into eight phases and place optimization barriers between them. XLA must keep the phases in the order we chose but is free to schedule and fuse within each one (Figure 10).</p>
-<p>You will notice four of the phases (1, 3, 6, and 8) are small and do not overlap between microbatches. We did this simply to make scheduling easier, and it has little performance impact since they are so small.</p>
-<p>Each Ironwood chiplet has one TensorCore and two SparseCores, and each SparseCore runs its collectives one at a time. If token and weight collectives shared a SparseCore, each would queue behind the other. We pin every collective to a single SparseCore in JAX, so token collectives over the EP axes run on SparseCore 0 and FSDP weight collectives run on SparseCore 1.</p>
-<p>We have described above the need to prefetch weights in the previous layer for use in the current layer and how we also pipeline the gradient reduce-scatters in the backward pass. We implemented this using a hand-written pipelined scan over the 58 MoE layers. Each layer not only does its computation, but it also explicitly all-gathers the weights for the next layer and passes them through the scan carry. We use a custom VJP in JAX to do the same in the backward pass along with the gradient reduce-scatter pipelining.</p>
-<p>Our pipelined scan exposed a subtle cost: with one layer per scan step, the scan carry holds the current weights in buffer A while the next layer's weights are gathered into buffer B, and the compiler must copy B into A at every step boundary. Running two layers per scan step lets A and B swap roles (a technique called double buffering), so no copy is needed.</p>
-<p>Phases fix the order of the stages in each layer, but inside each phase XLA still decides where each asynchronous collective starts and where the program waits for it. It often started them later than necessary and waited earlier than necessary, which left communication that should have been hidden partly exposed.</p>
-<p>To solve this, we used a custom XLA post-scheduler transform, which is a custom compiler pass, registered from JAX, that runs right after XLA's scheduler (no changes to XLA needed!). Our pass reorders instructions and nothing else, so it cannot change the numerics. It does two primary things:</p>
-<p>After the pass, the next layer's weight gathers start at the very beginning of each layer and finish at its end, and each token collective covers exactly the compute it was meant to hide under!</p>
-<p>With communication hidden, step time was now determined by what each TensorCore does, and there were three primary remaining bottlenecks. The first was HBM capacity, which decides whether the backward pass can reuse saved activations or has to recompute them. The second was HBM bandwidth, much of which was going to padding, relayout copies, and token unpacking instead of useful work. The third was TensorCore time, which was often spent in data movement around the matmuls.</p>
-<p>HBM capacity matters in pretraining because we need to store not only weights, gradients, and optimizer state, but also the intermediate activations from the forward pass that the backward pass needs for backpropagation. If these activations fit in HBM, we save them and reuse them. If they do not, we have to rematerialize them by re-running part of the forward pass during the backward pass.</p>
-<p>Using EP for dropless MoE models like DeepSeek-V3 requires large ragged activation buffers to store and process the worst-case number of tokens routed to experts that live on each device. For example, at EP=16, each ragged token buffer on each device is sized to 16× the average token load, in case all tokens are routed to the experts that live only on a single device. Saving these large padded buffers across all layers for use in the backward pass simply occupied too much HBM. We used two optimizations to decrease HBM usage while remaining dropless (Figure 13):</p>
-<p>Gathering tokens to prepare them for efficient expert matmuls (and scattering them after) is surprisingly expensive if not done carefully. Normally, tokens are stored as a 2D [B, D] array, so one (8, 128) tile holds slices of eight different tokens. When the token is in BF16 or FP8, a single tile holds even more tokens due to packing. Therefore, moving a single token takes strided memory operations and relayouts, which uses HBM bandwidth poorly.</p>
-<p>Storing tokens as [B, D/128, 128] makes each token a contiguous run of whole tiles, and moving it becomes a single direct memory access (DMA) operation (Figure 14). Almost everything the MoE layer does to tokens moves them individually, so this optimization greatly improves HBM bandwidth utilization. This also removes the need to use the SparseCores for token gathering and scattering. SparseCores can move much smaller packets of data at a time, which makes strided memory operations less costly, but they have less HBM bandwidth than the TensorCore and are already fully occupied with ICI communication. With whole-tile tokens, it is much more efficient for us to run the token gathers and scatters on the TensorCore.</p>
-<p>Two smaller changes removed the rest of the wasted traffic:</p>
-<p>The last bottleneck was TensorCore time. Around each matmul, there were gathers, scatters, and quantization steps, and each one was a round trip through HBM. Fusing them into the kernels keeps the data closer to the TensorCore and reduces TensorCore stalls.</p>
-<p>Fused expert kernels. After moving the token gathers and scatters from SparseCore to TensorCore, we could fuse them into the matmul kernels themselves (Figure 15). The first GMM gathers its input rows straight from the dispatched tokens, then applies SwiGLU, the routing weight, and FP8 quantization before writing into the activation bank. The second performs the top-k scatter-add as it writes its output. The permuted token buffer never exists in HBM: token gather and scatter latency nearly disappears, and the matmuls barely slow down.</p>
-<p>Attention. DeepSeek-V3's multi-head latent attention (MLA) uses different head sizes for queries and keys (192) than for values (128), which forced non-square tiles in splash attention and disabled the causal diagonal skipping that Part 1 describes. We extended diagonal skipping to non-square tiles and made the backward pass accumulate query gradients on-chip and skip masked work. We also replaced the query, key, and value up-projections with fused kernels that normalize, quantize to FP8, and apply rotary embeddings in on-chip memory, writing their outputs directly in the layout that splash attention consumes, so no transposes are needed.</p>
-<p>In this post, we showed how we pushed DeepSeek-V3 pretraining on Ironwood toward peak performance, even at 8,192 chips where each device processes just one sequence per step. We started with batch-split scheduling, which interleaves two microbatches so that the token communication of one microbatch overlaps with the compute of the other, and prefetches each layer's weights in the previous layer so that weight communication is hidden as well. This allowed us to use a higher EP degree of 16 and to keep token and weight traffic on separate ICI links and separate SparseCores. To implement the schedule, we used phase ordering, core assignment, FSDP pipelining, and a custom XLA post-scheduler transform to maximize overlap. With communication hidden, we then optimized the three remaining bottlenecks: HBM capacity, HBM bandwidth, and TensorCore time.</p>
-<p>Altogether, these optimizations allowed our DeepSeek-V3 671B benchmark runs to reach target quality on 2,048, 4,096, and 8,192 Ironwood chips at 4,997, 4,790, and 3,689 tokens/sec/chip and an EMFU of 57%, 55%, and 45%, with every run inside a single ICI domain.</p>
-<p>Here are our main takeaways for anyone pretraining a large MoE model on TPUs:</p>
-<p>The implementation of all of these techniques described in this post for the DeepSeek-V3 benchmark can be found in MaxText.</p>
-<p>This work was a collaboration across many engineering and program teams. This post builds directly on the work described in Part 1, which provided the DeepSeek-V3 training recipe, the FP8 recipe, and the infrastructure that the batch-split schedule plugged into. We would like to thank the following core contributors:</p>
-<p>Kevin Wang, Jesse Lu, Caitlin Stanton, Daniel Mandragona, Ran Ran, Matt Davidow, Nuojin Cheng, Shuning Jin, Suraj Kolla, Zhengxian He, Shuwen Fang, Snehal Verma, Amanda Tomlinson, Burkay Donderici, Mohamed Omar, Vipul Aneja, Cory Kleinheksel, Xiongfei Wei, Ani Udipi, Vaibhav Singh, Jet Jiang, Andi Gavrilescu, Durlabh Malik, Deepak Patil, Carlos Araya</p>
-<p>We also thank the JAX, XLA, Tokamax, and TPU Performance teams who worked closely with us.</p>
-<p>Bringing Google Antigravity to Your Eclipse IDE!</p>
-<p>Catch token misuse with Agent Anomaly Detection</p>
-<p>Benchmarking MoE Training on Ironwood, Part 1: Scaling to 8K Chips</p>
-<p>Did the user ask for this? Securing AI agents against intent hijacking with Semantic governance policies</p>
+                <p>This is a guest post from Matthew Pope. I spend a lot of time telling folks to not use the default allocator, this post captures a lot of the "why."  — Russell</p>
+<p>AI was used to assist with organizing and editing this post, and was
+especially helpful at criticizing me whenever I contradicted myself.</p>
+<p>Adding a glossary for folks not familiar with the Rust ecosystem — Russell</p>
+<p>My team is building a multi-threaded Rust service on Tokio. Our serialization
+and deserialization were many times slower in production than in any benchmark I
+could run locally, and it was jeopardizing the entire project,1
+but it turned out that the serialization library was only a minor part of the
+problem. Once we figured out that we were seeing symptoms of contention for the
+global allocator, one of the most impactful fixes ended up being very simple.</p>
+<p>With a two-line change to replace the system allocator (glibc's malloc, since
+we run on Linux) with tikv-jemallocator, we were able to
+cut serialization and deserialization time by more than half at the median and
+by about 40% at p99.</p>
+<p>Hourly server-side latency percentiles for the identity operation, which is almost entirely serialization and deserialization. Switching the global allocator to jemalloc cut latency by more than half at the median and by about 40% at p99, and it stayed there.</p>
+<p>If you have a concurrent Rust application and allocator frames are noticeable in
+your flame graph, one of the first steps you should consider is changing the
+global allocator. Though it was not the only fix we
+needed, it was a simple change with a high payoff.</p>
+<p>This problem is not caused by Tokio, nor is it unique to Tokio. It can happen
+whenever many heap allocations are passed or shared between threads, whether
+you use Tokio, Rayon, std::thread, or anything else that runs work on
+multiple threads. Tokio happens to make it easy to do without even trying.</p>
+<p>We're building a service in Rust that runs pluggable business logic against
+structured data, at high request rates and with tight latency targets. Clients
+send requests to it as Amazon Ion, which we chose for its rich types,
+self-describing nature, and efficient binary format. Every request takes the
+same path through the service. A Tokio worker reads the HTTP payload,
+deserializes it into our domain model using ion-rs, and dispatches the
+work to a separate worker pool (the business logic can't share threads with the
+async runtime). The worker pool runs the business logic and hands back a
+response, which a Tokio worker serializes and sends back to the client.</p>
+<p>We knew that ion-rs was not as fast as the more mature ion-java. On
+single-threaded tests, ion-rs 1.0.1 read our payloads at a little less than
+half the throughput of ion-java. However, it came as a surprise when some of
+our initial CPU profiles suggested that more than 40% of the total CPU work done
+in production was related to serialization and deserialization, so we started to
+dig deeper.</p>
+<p>To measure Ion (de)serialization in isolation, we added an identity operation to
+the service. It deserializes an Ion request (ranging 40–400 kB in this case)
+into our domain model, performs trivial business logic (i.e., the identity
+function), and serializes it straight back. Nothing significant happens in the
+request, so changes to Ion (de)serialization show up directly in latency (and we
+have specific metrics for it too), and we can profile it under real load. We
+also have a traffic file that we captured from real-world traffic so that we
+know we have representative data. (The identity operation is also the worst case
+for Ion (de)serialization. More on that later.)</p>
+<p>The identity operation confirmed the problem. Our server-side p50 latency was
+more than 9× the client-side p50 latency of the equivalent identity operation on
+the Java system the service is replacing. Comparing our server-side latency to
+their client-side latency understates the gap, so the real number is
+worse.2 However, a parser that is ~2.3× slower doesn't
+explain a 9× gap, and local benchmarks only confounded the problem. When I
+benchmarked the same payloads single-threaded on a development server with an
+older CPU (Graviton2 rather than the Graviton4 we run in production, but the
+same vCPU count and memory), the results were still much faster than in
+production.</p>
+<p>It is hard to compare a benchmark with production using elapsed time alone. Real
+payloads vary in size and shape, so they don't all do the same amount of work.
+To get a slightly more stable point of comparison, I divided the request size by
+the deserialization time to get a throughput in MB/s.3</p>
+<p>The same deserialization code was more than twice as fast on real traffic as on
+the identity operation. In other words, deserialization got cheaper in
+absolute terms when the requests also had real work to do. This suggested that
+the parser was not the (primary) bottleneck, and I began to suspect that some
+resource had contention that was specific to the Ion (de)serialization portion
+of the code. At first, I suspected thread oversubscription, with threads waiting
+for a free CPU core.</p>
+<p>We run dial9 (introduced here) on some of our production
+servers. Having it enabled meant that we didn't have to guess what was going on
+because we had profiles of the service under real load. (dial9 also had
+corresponding Tokio stats and CPU usage for the same time frame.) The first
+thing we were able to rule out was scheduling delay for Tokio tasks. CPU
+utilization was also too low for threads to be waiting on a free core, so the
+slowness had to be the result of waiting rather than computing. Surprisingly, it
+was a CPU flame graph that gave the first concrete evidence of the problem.</p>
+<p>An early CPU flame graph of the identity operation, with service-specific names replaced by placeholders. The preview shows the bottom of the graph; open it for the full, interactive version, where you can zoom in and search for frames.</p>
+<p>Most of the samples under ion_rs frames weren't parsing Ion at all. In an
+early profile,4 ~63% of samples had a clone or drop frame
+on the stack, and ~60% had malloc, free, or realloc on the stack. Only
+~22% were in the reader itself. (These categories overlap, because the allocator
+is called from inside the clones and drops.) Seeing drop_in_place, malloc,
+and free this prominently in a profile is always a red flag.</p>
+<p>You can check this yourself on this flame graph or on your own application's
+profile by finding the inclusive time5 for
+^(malloc|free|realloc|calloc)$6.</p>
+<p>It is worth noting that those frames sit under ion_rs because of the design of
+ion_rs::Element, which makes at least one allocation per node in the tree.
+Charging that cost to ion_rs is fair, even though the parser isn't where the
+time goes.</p>
+<p>I suspected allocator contention (not just excessive memory use), but I didn't
+yet know how to prove it or have a complete explanation for how it would be
+happening. I was discussing the problem with a colleague and shared some of our
+dial9 data, and he pointed out that the time spent in malloc on a CPU profile
+understates the wall-clock cost. If a thread sleeps on a contended allocator
+lock, it's de-scheduled, and a CPU flame graph will not report that time.</p>
+<p>Many years ago, I had a computer science class where I had to build a simplified
+memory allocator. Real-world systems are much more sophisticated, and as I was
+trying to understand the observed behavior, I learned a lot about low-level
+system architecture and memory management. What follows is my current
+understanding of what was happening.</p>
+<p>Modern allocators typically use thread-local caches (and often a thread-local
+arena) so that they don't have to acquire a global lock for every malloc and
+free. Allocating and freeing on the same thread is fast because it rarely
+touches anything shared, but when you start freeing memory on a different
+thread, it gets more expensive. The allocator has to return the memory to the
+cache or arena that owns it, which requires synchronizing with the owning
+thread, either through a lock or through atomic operations on a shared list.</p>
+<p>Sharing between threads also affects the L1 and L2 caches, which are usually
+private to each core.7 When one thread builds a tree of small
+nodes and another thread frees them, the cache lines holding those nodes have to
+move from one core to another, which typically takes tens of nanoseconds per
+line.8 A small allocation can share its cache line with
+other small allocations, and if neighboring allocations are being used by
+different threads, you can also get false sharing, where two
+cores repeatedly invalidate a cache line even though they aren't logically
+sharing any data.</p>
+<p>You don't have to intentionally pass values between threads for all of this to
+happen because Tokio's work-stealing scheduler moves tasks between worker
+threads, and values that are handed from one task (or worker pool) to another
+get dropped wherever the last reference happens to end up.</p>
+<p>The cross-thread allocation and freeing costs are why the identity operation was
+the worst case for Ion (de)serialization, and why deserialization ran faster on
+real traffic (see the table above). With real traffic, the business logic
+spreads out the allocation-heavy work, whereas the identity operation is nothing
+but allocation-heavy work.</p>
+<p>I ran a three-way comparison between mimalloc, jemalloc, and the default
+allocator (glibc). Because our existing benchmarks could not reproduce the
+problems we were seeing in production, I created a synthetic workload to more
+accurately reflect the behavior of our production code. It deserialized into the
+domain model in one thread, passed the value to another thread, and then dropped
+it there. I measured the number of requests per second with a fixed payload
+size, varying the thread topology and the allocator. (The configurations use
+different numbers of threads, so compare allocators within a row rather than
+across rows.)</p>
+<p>When the work stays on one thread, the three allocators are roughly comparable.
+(Although 15–20% slower might be reason enough to stop using glibc.) As soon
+as values are freed on a different thread, glibc is roughly 2.5× slower than
+either of the others.</p>
+<p>Why is glibc so much worse than the others? My best explanation is that
+glibc's thread-local cache (tcache) is small (7 entries per size class by
+default), so steady, cross-thread traffic overflows the tcache on the freeing
+thread and completely drains the tcache on the allocating thread, so on both
+sides it falls through to the arena that owns the memory, and the allocating and
+freeing threads end up contending for that arena's lock. While holding that
+lock, glibc also takes time to consolidate adjacent free chunks. glibc can
+push small chunks to a "fastbin" with an atomic operation, but still needs to
+consolidate them later in malloc_consolidate (which accounted for ~8% of CPU
+time in our profile). At the time, many of our allocations were too large for
+fastbins. In ion-rs 1.0.1, an ion_rs::Element alone was 128 bytes, and our
+domain model carried Elements.</p>
+<p>jemalloc and mimalloc serve small allocations from slabs of fixed-size
+slots, so there's nothing to coalesce.</p>
+<p>The choice of jemalloc over mimalloc was arbitrary. Both represented a
+significant improvement over the current state, and at the time we were just
+looking for improvement rather than perfection. If switching allocators isn't an
+option, raising glibc's tcache size with
+GLIBC_TUNABLES=glibc.malloc.tcache_count=... might be worth an experiment. We
+didn't try it.</p>
+<p>Switching the allocator doesn't fix all of the problems you might see in that
+flame graph. Other fixes include eliminating the intermediate ion_rs::Element
+between the serialized Ion and our domain model, deserializing request payloads
+into a request-scoped arena, moving some of the deserialization work onto the
+worker threads, and contributing performance improvements directly to ion-rs
+(for example, v1.1.0). Some of that work is still ongoing, and
+to discuss it all in detail would be too large for one blog post.</p>
+<p>I wasn't setting out to write a blog post when this occurred. I was just
+trying to address a latency problem that was so bad it was making the
+project look infeasible, so I was favoring speed and directional accuracy
+over scientific rigor and precision. You'll see this show up in this blog
+post as approximations, inconsistent hardware, and source data for some
+claims that is missing because the source data was deleted by log retention
+policies. ↩</p>
+<p>You probably noticed that we tracked the server-side latency rather than the
+client-side latency, even though our goal is ultimately defined in terms of
+client-side latency. The service's network configuration changed several
+times during development, so client-side numbers weren't comparable over
+time. Also, we report p50 latency because it's easy to compare with local
+benchmarks (Criterion reports medians). TM99 gave similar
+results. ↩</p>
+<p>Different shapes do actually require different amounts of work, so using
+throughput is still not a completely fair comparison, but it can still be
+helpful as long as you're aware of the limitations. ↩</p>
+<p>Although we started using dial9 around this time, the flame graph I am
+sharing was not generated by dial9. I lost the dial9 flame graph from that
+time to an ever-so-punctual S3 lifecycle policy. ↩</p>
+<p>In a flame graph generated by inferno, press Ctrl+F (or click
+"Search") and enter the pattern. The "Matched" percentage is the share of
+samples with a matching frame anywhere on the stack, with nested matches
+counted once. inferno omits frames narrower than its --minwidth setting,
+so generate the flame graph with --minwidth 0 if you want a complete
+count. ↩</p>
+<p>Note that the symbol names vary by platform and glibc version. On the
+server where this profile data was collected, perf resolved free to the
+versioned alias cfree@GLIBC_2.17. (The suffix is a symbol version, not the
+installed glibc, which was 2.26. You must include that alias if you want
+to replicate my figures for that flame graph.) If you have the wrong names,
+you will end up under-counting, so be sure to check the names in your own
+profile data before trusting any suspiciously small number. ↩</p>
+<p>When a core needs a cache line that currently belongs to another core's
+cache, it has to wait for that line to arrive. This kind of cache miss is
+called a coherence miss. A stalled access keeps the thread scheduled, so
+while our flame graph doesn't have a "stalled_load" frame, it can hint at
+the stall as extra samples in the function where the stall occurs. This is
+probably why malloc, free, and drop_in_place were so prominent in our
+profiler data. ↩</p>
+<p>The nviennot/core-to-core-latency repo on GitHub has
+a tool for measuring core-to-core latency and published measurements for
+many architectures. ↩</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://developers.googleblog.com/benchmarking-moe-training-on-ironwood-part-2-pursuing-peak-performance/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://dial9-rs.github.io/blog/allocator-contention-in-a-tokio-service/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

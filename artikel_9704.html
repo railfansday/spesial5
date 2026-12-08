@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>How to Test LLM State Tracking With a StateBench-Style Deployment Log</title>
+    <title>VAE Architecture Explained: How Training and Data Generation Work</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9704.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,18 +15,129 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>How to Test LLM State Tracking With a StateBench-Style Deployment Log</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-07</p>
+        <h1>VAE Architecture Explained: How Training and Data Generation Work</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-08</p>
         
         <div class="article-body">
+            <img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2F2fg64gw3hjiqmy5n9dbd.png" alt="VAE Architecture Explained: How Training and Data Generation Work" style="max-width:100%; height:auto; border-radius:8px;">
             
-            
-            
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2F2fg64gw3hjiqmy5n9dbd.png" alt="VAE Architecture Explained: How Training and Data Generation Work" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p><p>Nine promotion histories, a Python replay, and a four-variant prompt with an UNKNOWN option show whether a release assistant tracks state or just reads the last line.</p>
-<p>The post <a href="https://towardsdatascience.com/how-to-test-llm-state-tracking-with-a-statebench-style-deployment-log/">How to Test LLM State Tracking With a StateBench-Style Deployment Log</a> appeared first on <a href="https://towardsdatascience.com">Towards Data Science</a>.</p></p>
+                <p>Posted on Dec 8
+•
+Originally published at zeromathai.com</p>
+<p>A Variational Autoencoder (VAE) can reconstruct observed data during training and generate new data without an original input afterward. How does the same decoder support both operations?</p>
+<p>Unlike a deterministic autoencoder, which maps an input to a fixed latent representation, a VAE uses probability distributions to represent latent variables and model observed data.</p>
+<p>Its architecture consists of three main components:</p>
+<p>Let's examine how these components work together using a simple architecture that represents two input values with a single latent variable.</p>
+<p>The encoder receives observed data 
+
+xxx
+
+ and parameterizes a probability distribution over the latent variable 
+
+zzz
+
+. Because the true posterior distribution is difficult to compute directly, the encoder learns an approximation known as the approximate posterior.</p>
+<p>For a single continuous latent variable, the encoder can parameterize a Gaussian distribution:</p>
+<p>The latent variable is then sampled from this distribution:</p>
+<p>Suppose the encoder produces a mean of 2 and a variance of 0.25 for a particular input. The resulting Gaussian distribution has a standard deviation of 0.5, and sampling from it might produce latent values such as 1.8 or 2.3.</p>
+<p>For the same input and fixed encoder parameters, the distribution remains unchanged, but the sampled latent variable can differ.</p>
+<p>The decoder receives the sampled latent variable 
+
+zzz
+
+ and constructs a conditional probability distribution over the observed data.</p>
+<p>For two continuous output dimensions, a Gaussian decoder can be defined as:</p>
+<p>Using a diagonal covariance structure, the covariance matrix becomes:</p>
+<p>Here, 
+
+θ\thetaθ
+
+ represents the trainable decoder parameters.</p>
+<p>The diagonal covariance structure simplifies the computation: the decoder needs to produce only four distribution parameters from a single latent variable, one mean and one variance for each output dimension.</p>
+<p>From an implementation perspective, the architecture looks like this:</p>
+<p>With diagonal covariance, the two output dimensions are conditionally independent given a fixed 
+
+zzz
+
+. However, this does not imply marginal independence. Both output distributions depend on the same latent variable, so their parameters can change together as 
+
+zzz
+
+ changes.</p>
+<p>During training, the VAE learns how to represent observed data in latent space and how to construct an output distribution that explains that data.</p>
+<p>The forward path, including an optional representative reconstruction, is:</p>
+<p>The computation proceeds through the following stages:</p>
+<p>For a Gaussian decoder, the representative reconstruction is its mean vector:</p>
+<p>For example, if the decoder predicts output means of 3 and 7, the representative reconstruction is 
+
+(3,7)(3,7)(3,7)
+
+. This reconstruction is deterministic for a fixed 
+
+zzz
+
+, although the overall reconstruction process remains stochastic because the latent variable is sampled.</p>
+<p>Computing the representative reconstruction explicitly is not required for ELBO optimization. The training objective evaluates the conditional log-likelihood of the observed data rather than simply comparing the input with the decoder's mean.</p>
+<p>Reconstruction quality depends on both networks. An encoder that fails to capture the necessary information produces an inadequate latent representation, while a decoder that cannot construct an appropriate output distribution may perform poorly even with an informative latent representation.</p>
+<p>The two networks therefore need a shared training objective that accounts for both how well the decoder explains observed data and how closely the approximate posterior aligns with the prior.</p>
+<p>Suppose the encoder represents most training data using latent values near 10, while the prior produces values concentrated around 0. During generation, the decoder may receive latent values from regions it has not learned to handle sufficiently well.</p>
+<p>The Evidence Lower Bound (ELBO) addresses both concerns by combining expected log-likelihood with KL divergence:</p>
+<p>The objective goes beyond minimizing reconstruction error. It encourages the decoder to assign high probability or probability density to observed data while reducing the mismatch between the latent distributions used during training and generation.</p>
+<p>The ELBO is a lower bound on the log-likelihood of the observed data. Training maximizes the ELBO or, equivalently, minimizes its negative as a loss function.</p>
+<p>Both the encoder parameters 
+
+ϕ\phiϕ
+
+ and decoder parameters 
+
+θ\thetaθ
+
+ are updated through backpropagation. However, the sampling operation between the two networks introduces a complication: direct sampling makes it difficult to propagate gradients through the sampled latent variable to the encoder's mean and variance parameters.</p>
+<p>The reparameterization trick addresses this problem by separating randomness into an auxiliary random variable and expressing the latent variable as a differentiable transformation. This preserves stochastic latent representations while allowing gradients to reach the encoder.</p>
+<p>Through repeated forward passes, objective evaluations, and parameter updates, the two networks jointly learn latent representations and probabilistic generation rules.</p>
+<p>Once training is complete, the VAE can generate new data without an original input. Instead of using the encoder to construct an approximate posterior, the generation process samples latent variables directly from the prior distribution.</p>
+<p>A common choice is the standard normal prior:</p>
+<p>Here, 
+
+III
+
+ is the identity matrix, with ones along its diagonal and zeros elsewhere. For the single-dimensional latent variable in our example, this corresponds to a Gaussian distribution with mean 0 and variance 1. Possible samples include 0.4 and -1.2.</p>
+<p>The sampled latent variable is passed directly to the trained decoder, which constructs the conditional output distribution.</p>
+<p>New data can then be sampled from the decoder's output distribution:</p>
+<p>With a diagonal Gaussian decoder, the two output dimensions can be sampled independently given the selected latent variable:</p>
+<p>Suppose that, for a particular latent variable, the decoder produces the following parameters:</p>
+<p>Using the mean vector produces the representative output 
+
+(3,7)(3,7)(3,7)
+
+. Sampling from the output distribution instead can produce different results, such as 
+
+(2.8,7.6)(2.8,7.6)(2.8,7.6)
+
+, 
+
+(3.4,6.5)(3.4,6.5)(3.4,6.5)
+
+, or 
+
+(3.1,7.2)(3.1,7.2)(3.1,7.2)
+
+.</p>
+<p>This distinction reveals two sources of randomness in VAE generation:</p>
+<p>The KL divergence penalty applied during training helps reduce the mismatch between the approximate posterior and the prior, lowering the risk of sampling latent variables from regions that the decoder has not learned to handle well. However, it does not guarantee that every latent variable sampled from the prior will generate meaningful data.</p>
+<p>The main architectural differences between training and generation are the source of the latent variable, the networks involved, and whether their parameters are updated.</p>
+<p>The decoder performs the same fundamental operation in both cases: it transforms a latent variable into the parameters of a conditional output distribution.</p>
+<p>A VAE connects probabilistic inference and data generation through a jointly trained encoder-decoder architecture. During training, latent variables are sampled from the approximate posterior parameterized by the encoder, and both networks are optimized through the ELBO.</p>
+<p>During unconditional generation, latent variables are sampled directly from the prior and passed to the fixed, trained decoder. No encoder, original input, or further parameter updates are required.</p>
+<p>Original article: https://zeromathai.com/en/vae-architecture-training-generation-course-en/</p>
+<p>DEV Community — A space to discuss and keep up software development and manage your software career</p>
+<p>Built on Forem — the open source software that powers DEV and other inclusive communities.</p>
+<p>Made with love and Ruby on Rails. DEV Community © 2016 - 2026.</p>
+<p>We're a place where coders share, stay up-to-date and grow their careers.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://towardsdatascience.com/how-to-test-llm-state-tracking-with-a-statebench-style-deployment-log/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://dev.to/zeromathai/vae-architecture-explained-how-training-and-data-generation-work-255f" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
