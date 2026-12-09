@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>My Monitoring Tool Said &quot;0 Events&quot; 6 Times in a Row. It Was Lying Every Time.</title>
+    <title>Many dislike AI job interviews. AI exit interviews could be a different story</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_10384.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,52 +15,149 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>My Monitoring Tool Said &quot;0 Events&quot; 6 Times in a Row. It Was Lying Every Time.</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-08</p>
+        <h1>Many dislike AI job interviews. AI exit interviews could be a different story</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-09</p>
         
         <div class="article-body">
-            <img src="https://uploads.sitepoint.com/wp-content/uploads/medium_sitepoint_cover2_99633f6e77.png" alt="My Monitoring Tool Said &quot;0 Events&quot; 6 Times in a Row. It Was Lying Every Time." style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://uploads.sitepoint.com/wp-content/uploads/medium_sitepoint_cover2_99633f6e77.png" alt="My Monitoring Tool Said "0 Events" 6 Times in a Row. It Was Lying Every Time." style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            
+            
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Stay up to date with AI tools, model releases, and developer workflows that matter.</p>
-<p>In an earlier piece, I wrote about building an open-source tool that automates SOC 2 evidence collection from AWS and GitHub for small teams who can't afford Vanta or Drata. That version had two collectors, a dashboard, and real validated results, including a genuine bug in the GitHub collector that only showed up when testing against a personal account instead of an org.</p>
-<p>Since then I've added four things: continuous monitoring, AI-assisted remediation guidance, broader compliance-criteria coverage, and a real test suite with CI. This piece is about a second bug I found while building those, one considerably more dangerous than the first, and the design decisions that came out of fixing it.</p>
-<p>Continuous monitoring works by polling AWS CloudTrail for activity relevant to the tool's compliance checks, then triggering a targeted re-check only when something actually happened. I tested it by deleting a test IAM user and watching the dashboard. It should have caught the DeleteUser event on the next poll.</p>
-<p>My first reaction was that it was broken. The useful part wasn't that reaction; it was not stopping there. I checked whether the event had actually occurred, then checked the permissions on the IAM user running the tool. It didn't have CloudTrail:LookupEvents, so every lookup_events call was throwing an AccessDeniedClientError.</p>
-<p>Here's where it got interesting. The code looped through 14 relevant event names, calling lookup_events for each, catching exceptions along the way. After all 14 failed with AccessDenied, found_events was empty, so the function returned events_found: 0. The scheduler saw 0 events, recorded a clean poll, and moved on, exactly the same result as a legitimate quiet period.</p>
-<p>What this means for you: if your monitoring code has a bare except around an external API call, "I checked and found nothing" and "I couldn't check at all" currently look identical to anything downstream. That's worth auditing in your own pipelines even if you've never touched this tool.</p>
-<p>The comment explains the original intent reasonably well: don't let one flaky lookup kill the whole poll. The problem is the same except block swallows a systemic permissions failure exactly the same way it handles a single transient one.</p>
-<p>If every lookup fails, the result now carries an explicit "ERROR" status, and the scheduler writes a visible, red check_history entry instead of a clean one.</p>
-<p>This exists so the exact bug can't silently come back if someone later "simplifies" the error handling.</p>
-<p>The efficient version of this would be event-driven, AWS EventBridge pushes a notification the moment something happens. I didn't build it that way, and it's a constraint, not a preference: a laptop doesn't have a public address. EventBridge, SNS, or any push-based system works by sending an HTTP POST to a URL that has to be reachable from AWS's servers, a public IP or hostname, an open firewall, a valid TLS cert, permanent uptime. localhost:8000 means nothing to AWS.</p>
-<p>Polling flips the direction: the tool reaches out to AWS on a schedule, which works from anywhere with outbound HTTPS. The tradeoff is latency and some wasted calls when nothing happened, but it needs zero infrastructure of its own. For a self-hosted, localhost-first tool, that tradeoff is the right one.</p>
-<p>Once the tool finds a problem, the next question is what to do about it. I didn't want to require an AI API key, but I also didn't want to settle for generic advice when AI could make it specific.</p>
-<p>Tier 1 covers every finding category, IAM MFA, S3 public access, branch protection, with actual click-by-click instructions, not generic advice. Tier 2 is opt-in: the tool sends the specific finding's detail (username, bucket name, repo name) to the model and gets back guidance naming that exact resource.</p>
-<p>The last piece was going back and adding a real automated test suite and CI pipeline after the functionality already worked. Every core module now has pytest unit tests that run without real AWS or GitHub credentials, all external calls are mocked, so any contributor can verify correctness before touching a live account. GitHub Actions runs the full suite on every push.</p>
-<p>For a project whose entire value proposition is "trust this to tell you what's broken," the tool itself being verifiably correct isn't optional.</p>
-<p>The test suite: 26 tests across seven files, covering the diffing logic, both AI providers (mocked), PDF export, and the regression test above. All 26 pass, and CI runs automatically on every push.</p>
-<p>Continuous monitoring, live: after deploying the fix, I deleted a real test IAM user and watched the poll log:</p>
-<p>Six consecutive honest "0 events" polls, followed by one that correctly caught the real DeleteUser action with the exact CloudTrail event name attached. A tool that only ever shows activity would be easy to fake; one that correctly reports "nothing happened" most of the time, then correctly catches the one poll where something did, is harder to dismiss as coincidence.</p>
-<p>AI-tailored remediation, live: run against a real GitHub account with 14 repos, none with branch protection enabled, the tool returned this for one specific finding:</p>
-<p>"To address the finding regarding the 'terraform-provider-aws' repository, you need to enable branch protection for the 'main' branch. This action will help you comply with SOC 2 CC8.1 by ensuring that all changes are reviewed before they are merged into the default branch."</p>
-<p>It named the exact repository and its actual default branch, not a templated response with a variable swapped in.</p>
-<p>No. It's a free starting point for teams that can't afford those tools yet, not a competitor to them.</p>
-<p>No, every AWS and GitHub call is read-only.</p>
-<p>What happens if the tool loses permissions after it's already running?</p>
-<p>With the fix, it surfaces an explicit ERROR status and a visible failure message instead of silently reporting "all clear."</p>
-<p>Why polling instead of real-time webhooks?</p>
-<p>Because a self-hosted tool on a laptop has no publicly reachable address for AWS to call. Polling needs no inbound infrastructure.</p>
-<p>Do I need an OpenAI or Anthropic key to use it?</p>
-<p>No, the free tier covers every finding category with hand-written remediation steps. AI guidance is opt-in.</p>
-<p>Is the test suite real, or just a few happy-path checks?</p>
-<p>26 tests across seven files, all mocked (no live credentials needed to run them), including a dedicated regression test for the exact bug this article describes.</p>
-<p>SOC 2 compliance tooling was built for companies with dedicated security teams and compliance budgets. A five-engineer startup closing its first enterprise deal faces the same audit requirements with none of those resources. This tool is self-hosted, open-source, and talks directly to your own AWS/GitHub accounts, no subscription, no vendor, no data leaving your environment. The whole project is built around one constraint: a two-person team should be able to run it, understand what it's checking, and act on what it finds.</p>
-<p>Since this round of work, I've also added a one-click executive report: a plain-English PDF summary of the account's SOC 2 posture, written for a non-technical stakeholder rather than an engineer, using the same AI key. And compliance coverage now includes a CC6.2 check for stale IAM access keys, unused or un-rotated for 90+ days, with the same free, hand-written remediation steps as every other finding.</p>
-<p>Suman Shashikumar is a Site Reliability Engineer with 10+ years of experience, currently at J.P. Morgan. This project was built entirely independently, outside the scope of his employment. Source: github.com/sumansetty12/SOC2</p>
-<p>Get the freshest news and resources for developers, designers and digital creators in your inbox each week</p>
+                <p><p class="wp-block-paragraph">Workers are rarely keen to be interviewed by <a href="https://www.fastcompany.com/section/artificial-intelligence" title="AI">AI</a> on their way into an organization. But new research suggests many would be more candid with the technology on their way out.</p>
+
+
+
+<p class="wp-block-paragraph">According to a recent survey by Use.AI, a subscription-based dashboard that aggregates various AI models, 44% of users who left their jobs in the past two years would have been more honest had their exit interview <a href="https://use.ai/press-room/workers-say-they-would-be-more-honest-with-ai-in-exit-interviews?_rsc=FyVrzTE2GgvaOPAy">been conducted by AI</a>. The survey included 8,100 workers in the United States, the United Kingdom, Canada, Australia, Latin America and the European Union.</p>
+
+
+
+<p class="wp-block-paragraph">Still, the survey also found that only 19% of workers would feel comfortable with an AI exit interview at all, while 36% would prefer a human interviewer. Twenty-eight percent even believe it would be disrespectful to have AI conduct the exit interview. The study also notes that just because an employee says they would be more candid in an AI exit interview, doesn’t necessarily mean they would be in practice.</p>
+
+
+
+<p class="wp-block-paragraph">But “for some employees, speaking to AI may make giving difficult feedback easier. For others, a personal conversation is an important part of leaving an organization respectfully,” says Use.AI’s managing director, Matthew Freire.&nbsp;</p>
+
+
+
+<p class="wp-block-paragraph">With 18% of <a href="https://www.fastcompany.com/section/hiring" title="Hiring">hiring</a> managers surveyed by CV-building platform Resume Genius in June saying they <a href="https://resumegenius.com/blog/job-hunting/ai-impact-on-hiring-2026">leverage AI-assisted video interviews</a>, perhaps they’re putting the technology to use in the wrong place.&nbsp;&nbsp;</p>
+
+
+
+<h2 class="wp-block-heading" id="h-feeling-more-honest">Feeling more honest</h2>
+
+
+
+<p class="wp-block-paragraph">Exit interviews can be tricky business, whether AI is used or not.</p>
+
+
+
+<p class="wp-block-paragraph">According to the <a href="http://use.ai/">Use.AI</a> survey, a third of departing workers who completed an exit interview admit they were only partially candid, gave a deliberately safe answer or said something untrue. Among those who withheld information during their exit interview, 61% say they would have been more candid with an AI interviewer. Nearly half, 46%, held back out of concern for a future professional reference, while 41% wanted to avoid damaging professional relationships. Another 39% felt their feedback would make little difference.</p>
+
+
+
+<p class="wp-block-paragraph">“One possible explanation is that AI reduces the interpersonal pressure of delivering uncomfortable feedback,” Freire says. “Criticizing a management decision may feel different when there is no immediate human reaction to consider.”</p>
+
+
+
+<p class="wp-block-paragraph">Just swapping a human interviewer for a robot, however, doesn&#8217;t necessarily invite more honest feedback, Freire cautions. Interviewees may still be concerned about who will ultimately review their answers.</p>
+
+
+
+<p class="wp-block-paragraph">“Employees should know who can access their responses, whether their identity can be established and how long their information will be retained,” he says. “Wherever appropriate, employers should report recurring themes without unnecessarily exposing individuals.”</p>
+
+
+
+<h2 class="wp-block-heading" id="h-a-different-perspective">A different perspective</h2>
+
+
+
+<p class="wp-block-paragraph">The relatively positive perception of AI exit interviews contrasts sharply with how employees perceive AI job interviews.&nbsp;</p>
+
+
+
+<p class="wp-block-paragraph">In a separate survey conducted by Use.AI, 29% of employed candidates and 14% of unemployed job seekers declined or withdrew from the hiring process <a href="https://cooperative-agency.prowly.com/476231-employed-job-seekers-are-twice-as-likely-to-reject-ai-interviews?preview=true">because it included an AI interview</a>.</p>
+
+
+
+<p class="wp-block-paragraph">According to another survey conducted in March by Resume Genius, having to complete a one-way video or AI-recorded interview was a <a href="https://resumegenius.com/blog/job-hunting/job-seeker-insights-report-2026">frustration</a> for 19% of job seekers.</p>
+
+
+
+<p class="wp-block-paragraph">“Our data indicates that the vast majority—80%—of people are anxious about AI taking their jobs in the future. Some already blame AI for taking their jobs,” says Resume Genius’ senior hiring manager and career coach, Geoff Scott. “Candidates who invest considerable time and effort to submit a relevant, coherent application are predictably discouraged when they&#8217;re greeted and assessed by an AI at the interview stage.”</p>
+
+
+
+<p class="wp-block-paragraph">Scott explains that in a period of significant concern around AI-related job displacement, being screened by an AI interviewer sends a signal to candidates about the company’s eagerness to replace human functions with technology.</p>
+
+
+
+<p class="wp-block-paragraph">“That&#8217;s not a sign I&#8217;d take well as a job seeker,” he says. “People need confirmation from the companies they&#8217;re trying to work for that they&#8217;ll be hired as a potential long-term investment and not just a ‘we&#8217;ll hire them until we can replace them with AI’ hire.”</p>
+
+
+
+<p class="wp-block-paragraph">By contrast, Scott says an exit interview doesn’t contribute to that anxiety, as the employment relationship is already coming to an end.</p>
+
+
+
+<h2 class="wp-block-heading" id="h-an-imperfect-process-to-begin-with">An imperfect process to begin with</h2>
+
+
+
+<p class="wp-block-paragraph">Part of the appeal of using AI interviews for departing staff is that exit interviews are already riddled with challenges and biases, according to Brian Swider, chair of the department of management at the University of Florida’s Warrington College of Business.</p>
+
+
+
+<p class="wp-block-paragraph">“Although it should be a really valuable piece of feedback for organizations, the data is usually not as high quality as we would ideally like,” he says.</p>
+
+
+
+<p class="wp-block-paragraph">Swider suggests that traditional exit interviews come with two inherent sources of contamination: the interviewee, who may be protecting a future reference, and the interviewer, who is disincentivized from reporting critical feedback regarding themselves.&nbsp;</p>
+
+
+
+<p class="wp-block-paragraph">On top of that, many exit interviews never happen at all. Those that do are often designed to report a single reason why the employee decided to leave, when resignations are instead often based on a myriad of contributing factors.&nbsp;</p>
+
+
+
+<p class="wp-block-paragraph">“AI potentially has the ability to improve upon some of the current issues associated with exit interviews,” Swider says. “For one, there&#8217;s no inherent social dynamic between the interviewer and the interviewee.”</p>
+
+
+
+<p class="wp-block-paragraph">AI exit interviews also offer the benefit of structure—they ask the same questions in the same order and evaluate responses using the same methodology—solving what Swider says is one of the challenges associated with the traditional exit interview process.</p>
+
+
+
+<p class="wp-block-paragraph">Furthermore, AI exit interviews can offer cost efficiencies to HR teams and more flexibility to departing workers, who are often busy tying up loose ends in their final days at the company.&nbsp;&nbsp;&nbsp;</p>
+
+
+
+<h2 class="wp-block-heading" id="h-losing-the-opportunity-to-make-a-final-pitch">Losing the opportunity to make a final pitch</h2>
+
+
+
+<p class="wp-block-paragraph">At the same time, Swider says exit interviews provide organizations a final opportunity to leave a strong impression or to address some of the employee’s misgivings. And in some cases, to encourage them to reconsider—or at least remain open to returning in the future.</p>
+
+
+
+<p class="wp-block-paragraph">“There are plenty of exit interviews where somebody is having a candid conversation with their supervisor about why they&#8217;re quitting. They list a handful of reasons, and the supervisor might turn to them and say, ‘If I make all of those changes for your job, would you stay?’ And they say, ‘Yes,’” he says, noting that a chatbot doesn’t have the authority to make those changes.</p>
+
+
+
+<p class="wp-block-paragraph">Given the potential advantages and drawbacks of AI-led exit interviews, Swider recommends a hybrid approach, offering employees the opportunity to leave feedback in a highly structured venue and have a more personalized conversation with a company representative.</p>
+
+
+
+<p class="wp-block-paragraph">That advice, however, only applies to organizations that hope to retain or rehire departing workers, or at least leave them with a positive impression—especially the ones they don&#8217;t want to see leave.</p>
+
+
+
+<p class="wp-block-paragraph">“Turnover is, on average, about 200% of someone&#8217;s salary,” he says. “It doesn&#8217;t take too many people to turn around to justify the costs associated with conducting [human] exit interviews.”</p>
+
+
+
+<p class="wp-block-paragraph">“Conversely, if you&#8217;re an organization where when somebody quits, they might as well be dead to you—then that cost isn’t really a cost.”</p></p>
                 <p style="margin-top: 25px;">
-                    <a href="https://www.sitepoint.com/my-monitoring-tool-said-0-events-6-times-in-a-row-it-was-lying-every-time/?utm_source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.fastcompany.com/91654438/many-dislike-ai-job-interviews-ai-exit-interviews-could-be-a-different-story" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Playing Whack-a-Mole with Syslinux</title>
+    <title>Alpine Linux gives the all clear for AI-assisted code</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9950.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,103 +15,48 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Playing Whack-a-Mole with Syslinux</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-08</p>
+        <h1>Alpine Linux gives the all clear for AI-assisted code</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-09</p>
         
         <div class="article-body">
-            <img src="https://sigma-star.at/assets/images/opengraph/og-image-blog-embedded.png" alt="Playing Whack-a-Mole with Syslinux" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://image.theregister.com/5306598.jpg?imageId=5306598&amp;x=0&amp;y=0&amp;cropw=100&amp;croph=100&amp;panox=0&amp;panoy=0&amp;panow=100&amp;panoh=100&amp;width=1200&amp;height=683" alt="Alpine Linux gives the all clear for AI-assisted code" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://sigma-star.at/assets/images/opengraph/og-image-blog-embedded.png" alt="Playing Whack-a-Mole with Syslinux" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://image.theregister.com/5306598.jpg?imageId=5306598&x=0&y=0&cropw=100&croph=100&panox=0&panoy=0&panow=100&panoh=100&width=1200&height=683" alt="Alpine Linux gives the all clear for AI-assisted code" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Recently we implemented a new boot setup for an embedded Linux system based on Debian.
-The target was a bit uncommon.
-It was x86-based and had no UEFI support, so we had to implement classic BIOS boot.</p>
-<p>The build system had to produce a ready-to-flash image for the SD card.
-That’s a common requirement, but it came with a catch: we had to install the bootloader into that image without root permissions.
-Modern build systems should never require root, especially when you plan to run them in a CI/CD pipeline.</p>
-<p>We picked Syslinux1.
-It’s a bit old, but it still works and has served us well in the past.
-It also has a boot-once feature, which we knew from an older project.
-Boot-once lets you implement an update concept with a fallback to the old known-good system.</p>
-<p>The syslinux man page documents a --once flag for this.
-But on our Debian-based system the command refused to work on the FAT-formatted /boot partition.
-So where did the flag go?
-Finding it felt like a game of whack-a-mole: every answer we found raised the next question.</p>
-<p>Syslinux can boot from ext4 as well as from FAT (and many other filesystems), so why did we pick FAT for /boot?</p>
-<p>The installer for ext2/3/4 is extlinux.
-It installs the bootloader into a directory of a mounted filesystem.
-Mounting a filesystem needs root, so extlinux can’t install into a disk image during an unprivileged build.</p>
-<p>The installer for FAT is syslinux.
-The packaged variant uses mtools2, which reads and writes a FAT filesystem straight inside an image file.
-Nothing has to be mounted, and so nobody has to be root:</p>
-<p>Here $OFFSET is the start of the boot partition inside the image, in bytes.
-So a FAT boot partition lets us build the image without root permissions.</p>
-<p>We started with Debian’s syslinux package, which ships a 6.04 snapshot.
-Installing into an image file worked without root.
-Setting the boot-once entry on the target did not:</p>
-<p>Syslinux keeps a small data area at the end of ldlinux.sys, the auxiliary data vector (ADV).
---once=<label> stores a command in the ADV.
-On the next boot the bootloader runs that command instead of the default entry and clears it again.
-This makes it a good fit for testing a freshly installed update.</p>
-<p>“Not yet implemented” sounds like a feature that is still missing.
-At first, everything we found supported that reading.</p>
-<p>The source code of the installer confirmed it.
-This is the check in mtools/syslinux.c:</p>
-<p>The same check is already present in release 4.00 from June 2010, more than 16 years ago.
-So we concluded that syslinux --once had never worked on FAT, in any release.
-Case closed?</p>
-<p>Then we thought of that older project again.
-It is ten years old, and it uses Syslinux too.
-Its update script contradicted our first conclusion: it does use --once.
-This is the script:</p>
-<p>That system runs Syslinux 5.10, and its updates have worked for years.
-A flag that never worked can’t be responsible for that.
-At least we couldn’t remember an unhappy customer with a broken update concept.
-We had to look closer.</p>
-<p>The message says “for this installer”, and that turned out to be the clue.
-Syslinux ships two Linux installers for FAT, and both build a binary named syslinux.</p>
-<p>The second one is also known as syslinux-nomtools.
-Its source, linux/syslinux.c, contains what the mtools variant lacks:</p>
-<p>After mounting the partition, main() calls it when the user passes --once:</p>
-<p>We found this code in 4.00, 5.10, and 6.04.
-So why do both programs advertise the flag?
-All installers share one option parser, libinstaller/syslxopt.c, and with it one usage text:</p>
-<p>The mtools variant parses --once just fine and then refuses to act on it.</p>
-<p>One question remained: how did the old system end up with the other syslinux?
-The top-level Makefile builds both installers but installs only the mtools variant into /usr/bin:</p>
-<p>That’s what distributions package.
-The old project builds Syslinux on its own, with a long cross-compile line.
-Two overrides hide in the middle of it:</p>
-<p>They drop the mtools variant and build only linux/syslinux.</p>
-<p>We could have copied the old build line and shipped a self-built linux/syslinux.
-But there is a simpler way, and Debian already packages it: extlinux.</p>
-<p>Yes, that’s the tool we ruled out for installing, because it needs a mounted filesystem and mounting needs root.
-Setting boot-once is a different situation.
-On a running system the update script runs as root, and the boot partition is mounted anyway.</p>
-<p>Despite its name, extlinux isn’t limited to ext2/3/4 either.
-It also accepts a mounted FAT filesystem, so it works on the boot partition that the mtools syslinux installed.
-This is the start of main() in extlinux/main.c:</p>
-<p>With --once and nothing else, extlinux installs nothing.
-It only rewrites the ADV in the ldlinux.sys of the given directory.
-So the update script on the new system sets boot-once like this:</p>
-<p>We tested it on the mounted boot filesystem, and it works perfectly fine.
-The next boot starts the test entry, and the one after that returns to the default.
-extlinux --clear-once /boot cancels a pending entry.</p>
-<p>So we need two tools, but both come straight from the distribution:</p>
-<p>Note: the release notes of Syslinux 6.03 list an ADV fix that “should fix uses of the ADV, including --once”.
-If you use a 6.x release, use 6.03 or later.</p>
-<p>Nothing was removed and nothing regressed.
-The flag was in a different program all along.
-Several things kept that well hidden, and each one was another mole to whack:</p>
-<p>The fix needs no patch and no custom build: extlinux --once on the mounted boot filesystem does the job.
-And when a tool behaves differently on two systems, we now check first whether it’s the same tool.</p>
-<p>We hope this journey amused you for a few minutes.
-It kept us busy for hours until we reached the happy ending.</p>
-<p>Hunting Down a Go Runtime Bug on 32-bit â¦</p>
-<p>Struggling with embedded Linux? Book a call!</p>
-<p>sigma star gmbhEduard-Bodem-Gasse 6, 1st floor6020 Innsbruck | Austria</p>
+                <p>New contribution policy bars chatbot credits in commits, while downstream Nura maintains its ban</p>
+<p>Alpine Linux 3.25 has arrived, followed by a potentially contentious addition: a policy explicitly allowing AI-assisted contributions.</p>
+<p>Contributors are told: "Do not credit AI tools in commit messages through Co-authored-by, Assisted-by, or similar attribution." Comments on Mastodon are already highlighting the policy. While the broader Alpine ecosystem has vocal anti-AI factions, such as the AI-free FOSS OS AlpineBSD, Alpine Linux previously had no explicit policy either way. Across Alpine's mailing lists and its developer IRC/Matrix channels, maintainers and contributors have been fiercely debating over the correct stance to take as other projects draw their lines in the sand.Alpine and Nura developer Ariadne Conill posted on Mastodon back in May that if Alpine Linux didn't block LLM code, she might consider forking the distribution.</p>
+<p>As for the latest update, the announcement for Alpine Linux 3.25 has a list of the major updated packages, such as PostgreSQL 19, with the release notes containing more detail about what to look out for.</p>
+<p>An interesting nuance is that the new release uses kernel 7.3, and the package containing the kernel has "LTS" in its name – even though kernel 7.3 hasn't been formally made the next LTS release yet. For now, the newest official LTS kernel is still 6.18, and that's what you'll get if you install Alpine on Raspberry Pi kit. Saying that, though, it is looking quite likely that 7.3 will soon be appointed the next long-term release. As we write, kernel 7.4 is at RC-6.</p>
+<p>Aside from its widespread use as a base for Docker container images, one of the most visible downstream distros of Alpine is smartphone Linux Nura, formerly known as postmarketOS.</p>
+<p>Nura differs from its Alpine base – for instance, a couple of years ago, postmarketOS adopted systemd, to make it easier to support phone-centric UIs that expect it.</p>
+<p>However, Nura's AI policy takes the opposite approach: it bans AI-generated contributions and recommending generative AI tools to solve problems within its community. ®</p>
+<p>Biotech CEO tries to prove Claude is sabotaging his code, a charge Anthropic denies</p>
+<p>The math police / They live inside of my head / The math police / They come to me in my bed</p>
+<p>PARTNER CONTENT: How to evaluate sovereign cloud infrastructure beyond certifications</p>
+<p>Record-setting year for Redmond's security flaws</p>
+<p>Gigabit networks seemed impractical, and buffer sizing debates raged for ages</p>
+<p>Maybe threats, tariffs, and capricious policies aren't great for business</p>
+<p>Biotech CEO tries to prove Claude is sabotaging his code, a charge Anthropic denies</p>
+<p>Academic researchers say the prevalence of benchmark gag clauses has surged</p>
+<p>AI agent helps intruder raid a logistics firm and two insurers in 5 days</p>
+<p>Another competing standard? More like the IEEE of agentic AI</p>
+<p>Plus a new LLM touting Gemma 4-like performance</p>
+<p>Calls for government to take over research and cloudy rivals to vet users</p>
+<p>Record-setting year for Redmond's security flaws</p>
+<p>Here's hoping you're in a kernel update-level holiday lull right about now</p>
+<p>Security biz insists customer data is safe, but questions remain over blanket license revocation</p>
+<p>Woolworths’ Australian stores still open following loyalty scheme data breach, but now all e-commerce is down</p>
+<p>Maybe threats, tariffs, and capricious policies aren't great for business</p>
+<p>Creator turns to coding assistants as AI-generated bug reports swamp small team</p>
+<p>Claude and kin lend a hand to computing's more unconventional projects</p>
+<p>New contribution policy bars chatbot credits in commits, while downstream Nura maintains its ban</p>
+<p>Commercial reality pushes for signed, sealed kernels and more</p>
+<p>Scott Hanselman's open source Calendar and People alternatives offer somewhere to go after December 16 retirement</p>
+<p>Contact usAdvertise with usWho we areNewsletter</p>
+<p>The Next PlatformDevClassBlocks and FilesSituation Publishing</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://sigma-star.at/blog/2026/12/playing-whack-a-mole-with-syslinux/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.theregister.com/os-platforms/2026/12/08/alpine-linux-gives-the-all-clear-for-ai-assisted-code/5315100" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Java4Shell (CVE-2026-114938): Runtime Detection, Mitigation, and Patch Verification</title>
+    <title>180B Parameters, 32GB of RAM: Pushing MoE Inference to the Limit with Transformers</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9775.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,66 +15,176 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Java4Shell (CVE-2026-114938): Runtime Detection, Mitigation, and Patch Verification</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-08</p>
+        <h1>180B Parameters, 32GB of RAM: Pushing MoE Inference to the Limit with Transformers</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-09</p>
         
         <div class="article-body">
-            <img src="https://hackernoon.imgix.net/images/xeIlIiIPWfTEpwhPjrNG0u2tGT72-7v83bph.png" alt="Java4Shell (CVE-2026-114938): Runtime Detection, Mitigation, and Patch Verification" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://huggingface.co/blog/assets/moe-expert-streaming/thumbnail.png" alt="180B Parameters, 32GB of RAM: Pushing MoE Inference to the Limit with Transformers" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://hackernoon.imgix.net/images/xeIlIiIPWfTEpwhPjrNG0u2tGT72-7v83bph.png" alt="Java4Shell (CVE-2026-114938): Runtime Detection, Mitigation, and Patch Verification" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://huggingface.co/blog/assets/moe-expert-streaming/thumbnail.png" alt="180B Parameters, 32GB of RAM: Pushing MoE Inference to the Limit with Transformers" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>A solution architect, senior software engineer, Java and Python developer, passionate about technologies and their uses in society.</p>
-<p>A solution architect, senior software engineer, Java and Python developer, passionate about technologies and their uses in society.</p>
-<p>A solution architect, senior software engineer, Java and Python developer, passionate about technologies and their uses in society.</p>
-<p>Your dependency scanner says the build is clean, and for Java4Shell (CVE-2026-114938) it is telling the truth. The bug sits in the JDK's own Base64 decode intrinsic, so the question becomes a runtime one: which CPUs, which Java builds and which JIT flags are you running in production right now?</p>
-<p>This article covers the hands-on part. You check one box, then you fix it: the shell commands, the small checker in the companion repo (run it once, or run it as a service and read the JSON), the Docker images before and after, the Kubernetes mitigation patch and node affinity, and finally the patch itself. Everything quoted here lives in the examples repository.</p>
-<p>The flaw is heap memory corruption in HotSpot's AVX-512 Base64 decode intrinsic, the code behind java.util.Base64.Decoder. It was disclosed by Calif on the same day Oracle shipped its November 2026 Critical Security Patch Update and the OpenJDK Vulnerability Group published its advisory.</p>
-<p>On CPUs with AVX-512 VBMI, HotSpot swaps the pure-Java decode loop for a hand-written vectorized stub. For specially malformed input, that stub writes past the end of the output buffer before Java's normal validation rejects the string. Published analyses put the overrun at roughly 62 to 64 bytes. Java's memory safety applies to bytecode, not to JIT-generated native stubs, so the write corrupts adjacent heap memory.</p>
-<p>Two things make this different from Log4Shell for the person doing the checking. The bug is in the runtime, not a library, so a fully updated Maven or Gradle build can still be vulnerable and dependency-only (SCA) scanners won't see it. And it depends on hardware: the same container image can be exposed on one node pool and safe on another.</p>
-<p>The vulnerable stub is selected only when all of these hold, per the context doc in the repo and the analyses it cites:</p>
-<p>Standard Java 8 and 11 are not affected. Neither is ARM64 (Graviton, Apple Silicon, Ampere) or x86-64 without VBMI. On the Intel side, Ice Lake, Sapphire Rapids, Emerald Rapids and Granite Rapids have VBMI. Skylake-SP and Cascade Lake have AVX-512 without VBMI, so they are not exposed. On AMD, Zen 4 and newer are exposed, Zen 3 and older are not.</p>
-<p>Here is the triage flow I'd follow for each Java process:</p>
-<p>Run these against the production runtime on the production host, not on a laptop. These come straight from the repo's context doc:</p>
-<p>Step 2 is where people slip. The fix lives in the fourth version number: 21.0.13 is still vulnerable, 21.0.13.1 is not. Dashboards, regexes and scanners that keep only three components will report both as the same build. The DEV Community post on the fourth version number covers that trap in detail.</p>
-<p>If you'd rather not type all of that, the repo wraps the host part in examples/detect/check-host.sh:</p>
-<p>Pass the path to the exact java binary your application starts with. Servers often have more than one JDK installed, and the one on the PATH is not always the one in the service unit.</p>
-<p>The shell script prints facts and leaves the conclusion to you. examples/detect/Java4ShellCheck.java goes one step further: it inspects the JVM it runs in and returns a verdict. It is a single file with no dependencies, so you can launch it with java directly.</p>
-<p>The decision is a few lines, trimmed from the repo:</p>
-<p>Any single "no" ends the check. Only when the architecture, the build and both flags line up does the CPU flag decide, and if /proc/cpuinfo can't be read the answer is UNKNOWN instead of a guess. The flag values come from HotSpotDiagnosticMXBean, so they reflect what the running JVM uses, including anything set through JAVA_TOOL_OPTIONS.</p>
-<p>The version check compares all four components against the first fixed release of each line (also trimmed from the repo):</p>
-<p>Those are the upstream and Oracle numbers. More on vendor numbering in the limits section below.</p>
-<p>The exit code is the verdict: 0 not exposed, 1 exposed, 2 unknown. That makes it usable as a gate in a CI job or a startup script. Here is the real output on my Apple Silicon laptop:</p>
-<p>This is a useful example because it looks scary at first glance. affectedBuild is true (25.0.5 is below 25.0.5.1), and useBase64Intrinsics is true. But the architecture is aarch64, so the AVX-512 path doesn't exist here. UseAVX isn't even a flag on ARM64, which is why it reads 0, and there is no /proc/cpuinfo on macOS, hence unknown. Not exposed on this box, and still due for the patch on the normal cadence.</p>
-<p>Sometimes you want to ask a host from the outside, or keep a check endpoint next to other health probes. The checker has a --serve mode with GET /health and GET /check, and the repo wraps it in scripts/run.sh and scripts/kill.sh:</p>
-<p>run.sh writes a PID file and a log under .run/, and refuses to start a second copy. The /check response is the same report as JSON, plus a timestamp:</p>
-<p>Read it left to right, the way the triage diagram reads top to bottom. osArch and avx512vbmi answer the CPU question, javaVersion and affectedBuild the build question, useAvx and useBase64Intrinsics the flags question, and verdict combines them. All values are strings, so compare "EXPOSED", not a boolean.</p>
-<p>There is also a Dockerfile and docker-compose.yml for the service (make docker-build, make docker-up). Keep in mind what that container measures: the Temurin 25 JRE inside the checker's image, on whatever CPU the container lands on. That is a good way to probe a node's CPU, but it says nothing about your application's JDK. For that, run the checker with the same java binary and the same JAVA_TOOL_OPTIONS as the application.</p>
-<p>Here is the vulnerable image from examples/docker/Dockerfile.vulnerable:</p>
-<p>Nothing in it looks wrong. The tag is pinned and specific, and it is still one patch release short.</p>
-<p>If the patched base image isn't available yet, or your rollout takes longer than you'd like, the mitigation turns off the Base64 intrinsic. From examples/docker/Dockerfile.mitigated:</p>
-<p>Read the comment on the first line. JAVA_TOOL_OPTIONS overrides any existing value, so if your image already sets memory or GC options there, merge them instead of replacing them. -XX:UseAVX=2 also closes the hole, but it disables every AVX-512 code path, not just Base64, and costs more. And don't rely on -XX:DisableIntrinsic=_base64_decodeBlock on its own, because analyses warned it does not reliably cover the vulnerable path.</p>
-<p>The fix is a new base image. From examples/docker/Dockerfile.patched:</p>
-<p>Then rebuild without the cache and check what actually ended up inside:</p>
-<p>A floating tag such as 21-jre only helps if it is re-pulled, and --pull forces that. The digest makes the fix reproducible, and Renovate or Dependabot can propose digest bumps from there. This is a patch-level update, so no business logic changes and no Java major-version migration.</p>
-<p>In a cluster the CPU check has to run on the node, not inside a build container. With Node Feature Discovery installed, nodes carry CPU feature labels, and examples/kubernetes/inventory.sh lists the VBMI nodes plus the Java version in each running pod (trimmed from the repo):</p>
-<p>It assumes java is on the PATH and pods are single-container, so treat it as a quick look. For a whole fleet, an image scanner or runtime inventory does the job better.</p>
-<p>For the exposed workloads, you have two short-term options. The first is the same flag as in Docker, applied as a strategic-merge patch from examples/kubernetes/mitigation.yaml:</p>
-<p>The container name must match your deployment's container, because that is how the merge finds it. Patching the pod template triggers a rollout, so the pods restart with the flag. Confirm it took effect with jcmd <pid> VM.flags inside a pod, or with the checker's useBase64Intrinsics field. Some products (Jira, Keycloak, Jenkins) keep their own JVM options files, so follow their guidance: Keycloak issue #55293 and the Jenkins blog post.</p>
-<p>The second option is to keep the workload off VBMI nodes altogether, from examples/kubernetes/avoid-vbmi-nodes.yaml:</p>
-<p>This uses the hardware condition as the control, since the vulnerable stub is never selected without VBMI. Scheduling exposed workloads onto ARM64 or non-VBMI node pools is a valid containment step. Watch the DoesNotExist operator, though. If Node Feature Discovery isn't running, no node has the label, every node matches and the patch does nothing. And if all your nodes are VBMI nodes, the pods go Pending. Check the label output from inventory.sh before you rely on it.</p>
-<p>Both mitigations only buy time, and the ticket closes when the patched build is running. Minimum fixed versions, in Oracle and OpenJDK numbering:</p>
-<p>Java 11 isn't affected, but 11.0.33.1 ships other fixes from the same patch update, so patch it anyway. Every HotSpot-based distribution inherits the bug (Eclipse Temurin, Amazon Corretto, Azul Zulu, Red Hat build of OpenJDK, Microsoft Build of OpenJDK, distro packages), and each one uses its own build numbers and timelines. In the first days after disclosure, several vendors had trackers open without fixed builds. Check your vendor's advisory for the exact package version.</p>
-<p>A few things to keep in mind before you call it done:</p>
-<p>So the order of work stays the same: check, mitigate where the box says exposed, patch, then remove the mitigation.</p>
-<p>You can answer "is this JVM exposed" with three checks: avx512vbmi on an x86-64 CPU, a four-part version below the fix release, and UseAVX=3 with UseBASE64Intrinsics=true. The repo's checker does the same in one command, with an exit code for scripts and a JSON endpoint for everything else. If the answer is yes, -XX:-UseBASE64Intrinsics or a node affinity rule buys you time, and a rebuilt image on the fixed JDK closes it. For the wider picture, the Datadog Security Labs and Eclypsium write-ups are good next reads.</p>
-<p>How are you tracking the fourth version number across your fleet? I'd like to hear in the comments.</p>
-<p>Treat the JDK as a dependency you own. Pin it, scan it and rebuild on its CVEs, and the next runtime bug becomes a routine image rebuild instead of a weekend.</p>
-<p>Examples repository: every example in this article (the Java4Shell checker, the run scripts, the Docker and Kubernetes examples and the diagrams) is in https://github.com/wallaceespindola/java4shell-explained-and-solved.</p>
-<p>I Built the Same Database With Flyway and Liquibase to See How They Compare</p>
-<p>Python at 35: Language Evolution, Ecosystem Growth, and Technical Challenges</p>
-<p>A solution architect, senior software engineer, Java and Python developer, passionate about technologies and their uses in society.</p>
+                <p>Streaming MoE experts directly from SSD gets within 6% of Strata on token generation.</p>
+<p>I've been trying to rely less on online models and run bigger ones locally.
+At home I have a PC with two RTX 4090s (let's call it Orthrus - the two-headed hound
+of Greek mythology), and for work I have a MacBook M5 with 32G of unified memory.</p>
+<p>Orthrus runs on Windows 11, because my kids play games all the time. I had a
+dual boot with Ubuntu, but their games ended up taking most of the two
+terabytes of disk.</p>
+<p>I am also a huge fan of RMD (rooms moving development): one hour in the kitchen
+sipping my coffee, two hours at my office desk, then the sofa. A fixed desktop
+tower is not for me.</p>
+<p>My first experiment was to run Qwen 3.8 27B with llama.app on Orthrus and use
+it from my laptop through pi. That model does the coding tasks, an online
+model like Opus does the orchestration, and the second RTX runs a FIM model for
+auto-completion in Neovim.</p>
+<p>When I talked about this on social networks, I got very strong feedback: use
+Strata with Qwen3.8-Flash-Next.</p>
+<p>Strata is an inference engine for MoE models like Qwen. Only the hot experts
+stay in VRAM, the rest goes to RAM, or even to disk. Experts are 90%+ of a MoE
+model's weights, so a 180B model like this one can run on a GPU with much less
+memory. Like my RTX 4090!</p>
+<p>It works on a laptop too, and I stumbled on
+this blog post doing
+exactly that: Qwen3.8-Flash-Next on a 32 GB Mac M4, faster than llama.cpp, at
+13.5 tok/s.</p>
+<p>That's too slow for how I use coding agents, but it's an interesting itch to
+scratch. A whole range of MoE models don't fit in a MacBook's unified memory and
+could run at a decent speed.</p>
+<p>Before committing to Strata, I looked at what llama.cpp, vLLM and Transformers
+do when a MoE model doesn't fit. Three questions matter: where do the experts
+live, where does the expert matmul run, and what moves on each token?</p>
+<p>llama.cpp maps the GGUF file with mmap and can keep the experts on the
+CPU (--cpu-moe, --n-cpu-moe N, -ot "exps=CPU", or --fit on to pick for
+you). Those experts are also computed on the CPU, so only the activations
+cross PCIe, never the weights. Great when the experts fit in RAM. When they
+don't, the page cache thrashes. A GPU expert cache (--moe-cache-mib) just
+landed, but it fragments the graph (2 splits per token become 50) and loses
+~10% even when everything fits.</p>
+<p>vLLM's --cpu-offload-gb N puts N GB of weights in pinned RAM, and kernels
+read them in place over PCIe. For a MoE layer, that's only the routed experts,
+but nothing is cached: a hot expert crosses PCIe again on every token, and
+there's no disk tier. By default the offloaded weights include dense layers,
+read on every token; --cpu-offload-params experts keeps it to the experts. That fits vLLM's big
+batches, which touch almost every expert anyway, less so one user on one GPU.</p>
+<p>Transformers offloads through Accelerate (device_map="auto",
+offload_folder), one module at a time: hooks copy its weights to the GPU
+before forward. For a MoE, that module is a layer's whole expert bank, so
+every token copies every expert of every offloaded layer to use 8 or 10 of them.
+No cache, no notion of routing. And on a Mac, CPU and GPU share the same memory,
+so "offload to CPU" frees nothing.</p>
+<p>I ran all of them on Qwen3.6-35B-A3B on one A10G (24 GB), with plenty of RAM,
+and Harry Mellor reran vLLM with better flags:</p>
+<p>Offloading only the experts doubles vLLM's speed, and FP8 helps on top (half
+the bytes per expert, more of the model on the GPU). vLLM's other offload
+backend, which copies groups of layers ahead of time, ran under 1 tok/s.</p>
+<p>If the experts fit in RAM, llama.cpp is hard to beat. If they don't, you have to
+stream only what the router picks, through a bounded cache, fast enough that the
+SSD is the bottleneck and not Python, ideally reusing the model's fast expert
+kernels. That's Qwen3.8-Flash-Next on a 32 GB Mac, and Transformers couldn't do
+it out of the box.</p>
+<p>Strata was already too slow for me on the laptop, and Transformers was not going
+to beat it anytime soon. But the Accelerate path was so far off that I wanted to
+try fixing offloading in Transformers itself, with the big model on my laptop as
+the target, knowing it would probably stay too slow for how I work.</p>
+<p>All of the code was built with AI: the Transformers PR, the model-specific
+package and the Metal kernels. My part was choosing what to try, reading the
+profiles, and deciding what to keep. Everything is in a Space:
+tarekziade/moe-expert-streaming.</p>
+<p>I started with OLMoE-1B-7B, which fits in memory, so I could compare every token
+with vanilla Transformers.</p>
+<p>First version: experts on disk, an LRU cache on the device, and a Python loop
+running one expert at a time. With every expert already cached, it did 10.1
+tok/s. Vanilla did ~32. The I/O was fine, my loop was not: vanilla uses
+grouped_mm, which runs all the experts of a layer in one kernel.</p>
+<p>The fix, and the key idea of this project, was to turn the cache into a slot
+pool: one preallocated device tensor shared by all layers, plus a per-layer
+table from expert id to slot. Remap the router's expert ids to slots and the
+pool looks like a regular expert bank, so grouped_mm runs on it as is. No
+custom expert matmul needed. That got it to 34.6 tok/s, against 38.1 for
+vanilla.</p>
+<p>I then turned the standalone loader into an option of from_pretrained, in
+huggingface/transformers#50717.
+To try it, install Transformers from that PR:</p>
+<p>Then, moving from OLMoE to the real target, Qwen3.8-Flash-Next:</p>
+<p>That repo
+holds the output of the project's
+conversion script:
+the dense weights, the experts quantized to 3 bits, and the n-gram table.</p>
+<p>Experts mapped to "disk" go through the streaming path instead of Accelerate's
+offload: the loader skips their tensors and MoE layers switch to an offloaded
+implementation. Misses are read by 8 I/O threads, one contiguous read per
+expert. The next two layers' routers run early on the current hidden states to
+guess which experts to prefetch. Experts can be quantized offline so reads are
+smaller. It works for MoE models with the standard experts layout.</p>
+<p>The API is still being discussed with the Transformers maintainers. The
+device_map form came out of that, and quantized experts will probably go
+through the per-layer quantization plan of
+#50245 rather than
+their own option.</p>
+<p>Qwen3.8-Flash-Next has 48 layers of 512 experts (10 active), 121 GB in FP8.
+Streaming them isn't enough: there's also a 51 GB n-gram embedding
+table that needs its own disk path. So:</p>
+<p>The conversion takes ~5 hours. After loading, it uses ~18 GiB, and a 6K prompt
+peaks at 25.4 GiB. That's about the limit: I have to close the browser, or macOS
+starts swapping.</p>
+<p>The model-specific bits (the n-gram table, Metal kernels) live in a small
+package, moe-expert-streaming,
+on top of the PR. The first version ran at about 10 tok/s.</p>
+<p>Then I installed Strata on the same M5, with the same prompts:</p>
+<p>Strata 0.1.60 used IQ3_XXS experts. Both ran greedy, with thinking, MTP and
+speculative drafts off, and 1,024-token prefill chunks. The full setup and raw
+results are on the Space's
+details page.</p>
+<p>I also tried vllm-metal, vLLM on
+Apple GPUs through MLX, which recently got expert offloading. It streams the
+routed experts from an MLX checkpoint through a bounded cache, like this
+project. But it can't run Qwen3.8-Flash-Next on 32 GB, for the n-gram reason
+above: only the experts are streamed, and the n-gram tables stay in memory.
+That's 32 GB in the MLX checkpoints on the Hub, before the ~5 GB of dense layers and any expert cache.</p>
+<p>Most of the time wasn't spent on experts. Here's what helped:</p>
+<p>Here's one MoE layer for one token, as it runs now:</p>
+<p>These are the final results after these optimizations on the same M5 with the same prompts:</p>
+<p>That's about 6% behind Strata on short decode, with slightly faster prefill,
+all through Transformers.</p>
+<p>Most of what's left is host round trips, ~10 ms per token. Waking up after a
+sync is only ~1 ms of that. The rest is the GPU running dry while Python queues
+the next layer. Strata queues the whole token's work up front, and the GPU waits
+on a Metal shared event at each layer while the host reads experts. PyTorch
+doesn't expose that. I tried to fake it with a kernel spinning on a flag the CPU
+writes, and the GPU took anywhere from a second to never to see the write. The
+real fix would be a native op on PyTorch's MPS stream, with a risk of hangs, so
+I haven't built it.</p>
+<p>It runs at ~14 tok/s, close to Strata, and it's still too slow for how I use
+coding agents. Orthrus keeps doing the real work.</p>
+<p>Transformers didn't beat Strata, and closing the last ~6% would take deeper
+changes in the stack, starting with control over that per-layer sync, which
+PyTorch doesn't give you today. The interesting part is how it got that
+close: streaming only the routed experts, a bounded cache that grouped_mm runs
+on as is, and a few targeted Metal kernels. There's no C++ extension in the
+project: just Python, Metal kernels compiled at runtime with
+torch.mps.compile_shader, and prebuilt kernels from the Hub.
+All the Metal kernels written for this experiment are now
+published on the Hub,
+and the project loads them from there.</p>
+<p>Beating Strata was never the only goal, though. Building this was a great way
+to learn how MoEs and LLMs work from a systems perspective: how sparse the
+routing really is, how much an expert cache buys you, where memory bandwidth
+goes per token, and how much time the host and the GPU spend waiting on each
+other. Transformers makes all of that easy to poke at, one module at a time.</p>
+<p>The generic expert streaming implementation is in
+huggingface/transformers#50717,
+and the benchmarks are in the Space.
+Feedback on the approach and the API is welcome.</p>
+<p>Thanks to Pedro, Lysandre and Arthur for their excellent feedback, and to Harry
+for helping test vLLM.</p>
+<p>Finally, thanks to Niko Veit for Strata.
+Strata set the bar for what's possible with expert streaming on consumer
+hardware, and having those numbers to chase is what pushed this work as far as
+it went.</p>
+<p>Generate text with Qwen3.8 using streamed experts</p>
+<p>Generate text with Qwen3.8 using streamed experts</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://hackernoon.com/java4shell-cve-2026-114938-runtime-detection-mitigation-and-patch-verification?source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://huggingface.co/blog/moe-expert-streaming" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

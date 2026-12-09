@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>If you use Tokio, you should override the default allocator</title>
+    <title>Document Everything</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9910.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,225 +15,58 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>If you use Tokio, you should override the default allocator</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-08</p>
+        <h1>Document Everything</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-09</p>
         
         <div class="article-body">
+            <img src="/avatar.png" alt="Document Everything" style="max-width:100%; height:auto; border-radius:8px;">
             
-            
-            
+            <div style="text-align:center; margin-bottom:20px;"><img src="/avatar.png" alt="Document Everything" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>This is a guest post from Matthew Pope. I spend a lot of time telling folks to not use the default allocator, this post captures a lot of the "why."  — Russell</p>
-<p>AI was used to assist with organizing and editing this post, and was
-especially helpful at criticizing me whenever I contradicted myself.</p>
-<p>Adding a glossary for folks not familiar with the Rust ecosystem — Russell</p>
-<p>My team is building a multi-threaded Rust service on Tokio. Our serialization
-and deserialization were many times slower in production than in any benchmark I
-could run locally, and it was jeopardizing the entire project,1
-but it turned out that the serialization library was only a minor part of the
-problem. Once we figured out that we were seeing symptoms of contention for the
-global allocator, one of the most impactful fixes ended up being very simple.</p>
-<p>With a two-line change to replace the system allocator (glibc's malloc, since
-we run on Linux) with tikv-jemallocator, we were able to
-cut serialization and deserialization time by more than half at the median and
-by about 40% at p99.</p>
-<p>Hourly server-side latency percentiles for the identity operation, which is almost entirely serialization and deserialization. Switching the global allocator to jemalloc cut latency by more than half at the median and by about 40% at p99, and it stayed there.</p>
-<p>If you have a concurrent Rust application and allocator frames are noticeable in
-your flame graph, one of the first steps you should consider is changing the
-global allocator. Though it was not the only fix we
-needed, it was a simple change with a high payoff.</p>
-<p>This problem is not caused by Tokio, nor is it unique to Tokio. It can happen
-whenever many heap allocations are passed or shared between threads, whether
-you use Tokio, Rayon, std::thread, or anything else that runs work on
-multiple threads. Tokio happens to make it easy to do without even trying.</p>
-<p>We're building a service in Rust that runs pluggable business logic against
-structured data, at high request rates and with tight latency targets. Clients
-send requests to it as Amazon Ion, which we chose for its rich types,
-self-describing nature, and efficient binary format. Every request takes the
-same path through the service. A Tokio worker reads the HTTP payload,
-deserializes it into our domain model using ion-rs, and dispatches the
-work to a separate worker pool (the business logic can't share threads with the
-async runtime). The worker pool runs the business logic and hands back a
-response, which a Tokio worker serializes and sends back to the client.</p>
-<p>We knew that ion-rs was not as fast as the more mature ion-java. On
-single-threaded tests, ion-rs 1.0.1 read our payloads at a little less than
-half the throughput of ion-java. However, it came as a surprise when some of
-our initial CPU profiles suggested that more than 40% of the total CPU work done
-in production was related to serialization and deserialization, so we started to
-dig deeper.</p>
-<p>To measure Ion (de)serialization in isolation, we added an identity operation to
-the service. It deserializes an Ion request (ranging 40–400 kB in this case)
-into our domain model, performs trivial business logic (i.e., the identity
-function), and serializes it straight back. Nothing significant happens in the
-request, so changes to Ion (de)serialization show up directly in latency (and we
-have specific metrics for it too), and we can profile it under real load. We
-also have a traffic file that we captured from real-world traffic so that we
-know we have representative data. (The identity operation is also the worst case
-for Ion (de)serialization. More on that later.)</p>
-<p>The identity operation confirmed the problem. Our server-side p50 latency was
-more than 9× the client-side p50 latency of the equivalent identity operation on
-the Java system the service is replacing. Comparing our server-side latency to
-their client-side latency understates the gap, so the real number is
-worse.2 However, a parser that is ~2.3× slower doesn't
-explain a 9× gap, and local benchmarks only confounded the problem. When I
-benchmarked the same payloads single-threaded on a development server with an
-older CPU (Graviton2 rather than the Graviton4 we run in production, but the
-same vCPU count and memory), the results were still much faster than in
-production.</p>
-<p>It is hard to compare a benchmark with production using elapsed time alone. Real
-payloads vary in size and shape, so they don't all do the same amount of work.
-To get a slightly more stable point of comparison, I divided the request size by
-the deserialization time to get a throughput in MB/s.3</p>
-<p>The same deserialization code was more than twice as fast on real traffic as on
-the identity operation. In other words, deserialization got cheaper in
-absolute terms when the requests also had real work to do. This suggested that
-the parser was not the (primary) bottleneck, and I began to suspect that some
-resource had contention that was specific to the Ion (de)serialization portion
-of the code. At first, I suspected thread oversubscription, with threads waiting
-for a free CPU core.</p>
-<p>We run dial9 (introduced here) on some of our production
-servers. Having it enabled meant that we didn't have to guess what was going on
-because we had profiles of the service under real load. (dial9 also had
-corresponding Tokio stats and CPU usage for the same time frame.) The first
-thing we were able to rule out was scheduling delay for Tokio tasks. CPU
-utilization was also too low for threads to be waiting on a free core, so the
-slowness had to be the result of waiting rather than computing. Surprisingly, it
-was a CPU flame graph that gave the first concrete evidence of the problem.</p>
-<p>An early CPU flame graph of the identity operation, with service-specific names replaced by placeholders. The preview shows the bottom of the graph; open it for the full, interactive version, where you can zoom in and search for frames.</p>
-<p>Most of the samples under ion_rs frames weren't parsing Ion at all. In an
-early profile,4 ~63% of samples had a clone or drop frame
-on the stack, and ~60% had malloc, free, or realloc on the stack. Only
-~22% were in the reader itself. (These categories overlap, because the allocator
-is called from inside the clones and drops.) Seeing drop_in_place, malloc,
-and free this prominently in a profile is always a red flag.</p>
-<p>You can check this yourself on this flame graph or on your own application's
-profile by finding the inclusive time5 for
-^(malloc|free|realloc|calloc)$6.</p>
-<p>It is worth noting that those frames sit under ion_rs because of the design of
-ion_rs::Element, which makes at least one allocation per node in the tree.
-Charging that cost to ion_rs is fair, even though the parser isn't where the
-time goes.</p>
-<p>I suspected allocator contention (not just excessive memory use), but I didn't
-yet know how to prove it or have a complete explanation for how it would be
-happening. I was discussing the problem with a colleague and shared some of our
-dial9 data, and he pointed out that the time spent in malloc on a CPU profile
-understates the wall-clock cost. If a thread sleeps on a contended allocator
-lock, it's de-scheduled, and a CPU flame graph will not report that time.</p>
-<p>Many years ago, I had a computer science class where I had to build a simplified
-memory allocator. Real-world systems are much more sophisticated, and as I was
-trying to understand the observed behavior, I learned a lot about low-level
-system architecture and memory management. What follows is my current
-understanding of what was happening.</p>
-<p>Modern allocators typically use thread-local caches (and often a thread-local
-arena) so that they don't have to acquire a global lock for every malloc and
-free. Allocating and freeing on the same thread is fast because it rarely
-touches anything shared, but when you start freeing memory on a different
-thread, it gets more expensive. The allocator has to return the memory to the
-cache or arena that owns it, which requires synchronizing with the owning
-thread, either through a lock or through atomic operations on a shared list.</p>
-<p>Sharing between threads also affects the L1 and L2 caches, which are usually
-private to each core.7 When one thread builds a tree of small
-nodes and another thread frees them, the cache lines holding those nodes have to
-move from one core to another, which typically takes tens of nanoseconds per
-line.8 A small allocation can share its cache line with
-other small allocations, and if neighboring allocations are being used by
-different threads, you can also get false sharing, where two
-cores repeatedly invalidate a cache line even though they aren't logically
-sharing any data.</p>
-<p>You don't have to intentionally pass values between threads for all of this to
-happen because Tokio's work-stealing scheduler moves tasks between worker
-threads, and values that are handed from one task (or worker pool) to another
-get dropped wherever the last reference happens to end up.</p>
-<p>The cross-thread allocation and freeing costs are why the identity operation was
-the worst case for Ion (de)serialization, and why deserialization ran faster on
-real traffic (see the table above). With real traffic, the business logic
-spreads out the allocation-heavy work, whereas the identity operation is nothing
-but allocation-heavy work.</p>
-<p>I ran a three-way comparison between mimalloc, jemalloc, and the default
-allocator (glibc). Because our existing benchmarks could not reproduce the
-problems we were seeing in production, I created a synthetic workload to more
-accurately reflect the behavior of our production code. It deserialized into the
-domain model in one thread, passed the value to another thread, and then dropped
-it there. I measured the number of requests per second with a fixed payload
-size, varying the thread topology and the allocator. (The configurations use
-different numbers of threads, so compare allocators within a row rather than
-across rows.)</p>
-<p>When the work stays on one thread, the three allocators are roughly comparable.
-(Although 15–20% slower might be reason enough to stop using glibc.) As soon
-as values are freed on a different thread, glibc is roughly 2.5× slower than
-either of the others.</p>
-<p>Why is glibc so much worse than the others? My best explanation is that
-glibc's thread-local cache (tcache) is small (7 entries per size class by
-default), so steady, cross-thread traffic overflows the tcache on the freeing
-thread and completely drains the tcache on the allocating thread, so on both
-sides it falls through to the arena that owns the memory, and the allocating and
-freeing threads end up contending for that arena's lock. While holding that
-lock, glibc also takes time to consolidate adjacent free chunks. glibc can
-push small chunks to a "fastbin" with an atomic operation, but still needs to
-consolidate them later in malloc_consolidate (which accounted for ~8% of CPU
-time in our profile). At the time, many of our allocations were too large for
-fastbins. In ion-rs 1.0.1, an ion_rs::Element alone was 128 bytes, and our
-domain model carried Elements.</p>
-<p>jemalloc and mimalloc serve small allocations from slabs of fixed-size
-slots, so there's nothing to coalesce.</p>
-<p>The choice of jemalloc over mimalloc was arbitrary. Both represented a
-significant improvement over the current state, and at the time we were just
-looking for improvement rather than perfection. If switching allocators isn't an
-option, raising glibc's tcache size with
-GLIBC_TUNABLES=glibc.malloc.tcache_count=... might be worth an experiment. We
-didn't try it.</p>
-<p>Switching the allocator doesn't fix all of the problems you might see in that
-flame graph. Other fixes include eliminating the intermediate ion_rs::Element
-between the serialized Ion and our domain model, deserializing request payloads
-into a request-scoped arena, moving some of the deserialization work onto the
-worker threads, and contributing performance improvements directly to ion-rs
-(for example, v1.1.0). Some of that work is still ongoing, and
-to discuss it all in detail would be too large for one blog post.</p>
-<p>I wasn't setting out to write a blog post when this occurred. I was just
-trying to address a latency problem that was so bad it was making the
-project look infeasible, so I was favoring speed and directional accuracy
-over scientific rigor and precision. You'll see this show up in this blog
-post as approximations, inconsistent hardware, and source data for some
-claims that is missing because the source data was deleted by log retention
-policies. ↩</p>
-<p>You probably noticed that we tracked the server-side latency rather than the
-client-side latency, even though our goal is ultimately defined in terms of
-client-side latency. The service's network configuration changed several
-times during development, so client-side numbers weren't comparable over
-time. Also, we report p50 latency because it's easy to compare with local
-benchmarks (Criterion reports medians). TM99 gave similar
-results. ↩</p>
-<p>Different shapes do actually require different amounts of work, so using
-throughput is still not a completely fair comparison, but it can still be
-helpful as long as you're aware of the limitations. ↩</p>
-<p>Although we started using dial9 around this time, the flame graph I am
-sharing was not generated by dial9. I lost the dial9 flame graph from that
-time to an ever-so-punctual S3 lifecycle policy. ↩</p>
-<p>In a flame graph generated by inferno, press Ctrl+F (or click
-"Search") and enter the pattern. The "Matched" percentage is the share of
-samples with a matching frame anywhere on the stack, with nested matches
-counted once. inferno omits frames narrower than its --minwidth setting,
-so generate the flame graph with --minwidth 0 if you want a complete
-count. ↩</p>
-<p>Note that the symbol names vary by platform and glibc version. On the
-server where this profile data was collected, perf resolved free to the
-versioned alias cfree@GLIBC_2.17. (The suffix is a symbol version, not the
-installed glibc, which was 2.26. You must include that alias if you want
-to replicate my figures for that flame graph.) If you have the wrong names,
-you will end up under-counting, so be sure to check the names in your own
-profile data before trusting any suspiciously small number. ↩</p>
-<p>When a core needs a cache line that currently belongs to another core's
-cache, it has to wait for that line to arrive. This kind of cache miss is
-called a coherence miss. A stalled access keeps the thread scheduled, so
-while our flame graph doesn't have a "stalled_load" frame, it can hint at
-the stall as extra samples in the function where the stall occurs. This is
-probably why malloc, free, and drop_in_place were so prominent in our
-profiler data. ↩</p>
-<p>The nviennot/core-to-core-latency repo on GitHub has
-a tool for measuring core-to-core latency and published measurements for
-many architectures. ↩</p>
+                <p>I envision a world in which the entirety of every tech stack is fully documented. A world where everything from your Web browser to your operating system kernel has detailed documentation integrated into every subsystem. Anyone can use or modify their computers as they wish because they are empowered to understand them.</p>
+<p>We are far from this dream. Documentation for most systems is shared in many different formats, stored in countless different places, and written with wildly different levels of detail.</p>
+<p>In our current world, we put endless energy into churning out more code. Little thought is given to explaining how the systems we are building truly operate. In many cases, entire systems are defined by a particular collection of poorly documented source files rather than a proper, reimplementable specification.</p>
+<p>Consider a Linux distribution. The developers might provide a general-purpose help menu and tutorial, some man-pages for command-line tools, GNU Info documents for others, inconsistent help flags for basic instructions (-h, -help, --help, -H), HTML pages that must be rendered in a browser, and yet more tucked into corners of the program or random other spots you'd never look. Maybe you need to install another package to read it.</p>
+<p>Sometimes documentation isn't stored on the system at all. Instead, it may be on the Web. If you are lucky, it will live on the appropriate website for the software. More often, it will be spread out across a plethora of forums, blogs, mailing lists, Stack Exchange threads, and unsearchable chatrooms. There is a good chance you will give up on looking for information that does exist somewhere.</p>
+<p>Even if the documentation exists, it's probably incomplete or out of date. It is rarely cohesive or accessible.</p>
+<p>And this is just the user-facing documentation. Internally, the situation is more dreadful.</p>
+<p>I've been trying to decrease the amount of LLM-generated code I rely upon. This is because I want to avoid catching a ride on the vibe bobsled. Part of this has been switching to OpenBSD.</p>
+<p>OpenBSD does not appear to have an outright ban on LLMs. They are concerned about code quality and including GPL-licensed code. However, their focus on code quality and security makes me believe they are less likely to hop on the vibe bobsled soon.</p>
+<p>It has been a joy to use so far. It's documentation is excellent and cohesive. Not only is every command, standard-library function, and configuration file documented, it's done cohesively. If I want to figure out how something works, I run man <thing>. If I am not sure about what it's called, I can search with apropos. I don't have to think about the documentation's location.</p>
+<p>Beyond man pages, the code itself is written simply and documented thoroughly. I can tell that the developers take understandability of the system seriously.</p>
+<p>Finally, there's an extensive FAQ describing most of the additional things someone would want to do from a step-by-step perspective.</p>
+<p>Linux systems have man pages, of course, but they don't tend to be maintained as thoroughly or as interconnected. The default location for documentation on OpenBSD is the man pages. The default location for documentation on Linux is wherever suits the developer.</p>
+<p>I want to see more documentation of full systems like OpenBSD. I want to see it all work together, link together, and act cohesively.</p>
+<p>Getting there requires documenting the many systems that are underdocumented and then connecting them. This is a challenge considering the many competing and incompatible ways software is documented.</p>
+<p>One answer is discipline. That's what OpenBSD is built on. They have high standards and demand they be met for included code. It's known as a hostile community because of this ruthless pursuit of quality. It's also how they manage to use C for security-sensitive tasks.</p>
+<p>But that's not sufficient. Most developers will not have that discipline for many reasons, including exhaustion, ignorance, and lack of community standards. The Linux kernel also used to have more discipline, until they gave into corporate pressure to embrace LLMs. They have now managed to merge 40k lines of vibecoded ext4 changes.</p>
+<p>We need practices that extend beyond a particular operating system. We need processes that prioritizes documentation so that we never create systems grow faster than their understandability.</p>
+<p>One of these practices is literate programming.</p>
+<p>If the documentation is written first, prioritizing communicating with other people over machines, it is actually written. Even more, it becomes obvious what parts of the systems are and are not documented, and which are out-of-date.</p>
+<p>That documentation can be structured and converted into different forms. For example, man pages could be written intertwined with the code that implements the described features.</p>
+<p>This requires investment into documentation. It requires prioritizing documentation as much as code.</p>
+<p>Systems, in all their intricacies, should be described clearly for people and computers. This means having both user-friendly and developer-friendly descriptions of software, even as the gap between the two decreases.</p>
+<p>This requires more work up front. Documenting code can feel like you are doubling the work to complete any task. But the work pays off in the long-term. If you are forced to explain software to other people, other people understand the software more completely. This means more in-depth bug reports, higher-quality contributed code, and quicker onboarding of more developers to lighten the load.</p>
+<p>We can do these things without literate programming, OpenBSD shows. The important part is documenting the software and ensuring that it remains up-to-date, which requires having a process that values documentation.</p>
+<p>What we need invariably, however, is cohesiveness. After documentation is written, it needs to be connected to the rest of the system. Users must be able to access the documentation for a system component at the press of a button. This interface needs to be uniform throughout the system.</p>
+<p>Emacs is a good example of this, as an operating system on it own. A keybinding (C-h) can be used to find documentation for any part of the system, including any variable, function, or mode. This documentation describes how to use each component, or points to another place that does.</p>
+<p>Unfortunately, that's limited to Emacs. I haven't seen a full operating system provide that level of interconnected documentation.</p>
+<p>For now, there are small steps we can take to make systems more understandable. These are incremental, and we should seek more radical changes, but these are a good start.</p>
+<p>First, we should embrace man pages for command-line documentation. If you're making anything that has a CLI, it should have a man pages.</p>
+<p>Man pages already exist and have the appropriate tooling, they just need some love.</p>
+<p>It would also be helpful to have interfaces that transform references to other man pages into links. That would make them more accessible to people who may otherwise find it tedious. I'm aware this already exists, but is implemented irregularly.</p>
+<p>Next, we should embrace the Web for graphical documentation. The Web may be a complicated mess, but it's a standard way of distributing documents. It's already used for some popular programming languages (like Rust and Zig), where documentation for code is written in Markdown. Man pages are also regularly converted into websites. Some desktop environments store their documentation as HTML too.</p>
+<p>The Web may not be ideal, but we should accept what exists and lean into it rather than trying to adopt wholly new standards and forcing adoption.</p>
+<p>The trick is to distribute this HTML documentation with software and make it accessible from within programs. I should be able to go from confusion to understanding with a click of a button without having to search the Web for an answer.</p>
+<p>For maximum accessibility, these documents should use widely distributed standards, attach appropriate metadata, and degrade gracefully. They should be usable in any browser, including text-based ones. They also need to be screenreader accessible.</p>
+<p>Ideally the Web version is generated from simpler files, allowing more complete system integration and transition over time.</p>
+<p>Documentation is essential for people to understand how the software they use works. Right now, it's incomplete and spread out across entire systems in many different formats.</p>
+<p>Instead, every piece of documentation should be pre-generated and available at a click of a button to any user who wants to learn how to do something. This documentation should make liberal use of images and diagrams, and link to other parts of the documentation to explain dependent concepts. The source for all of these should be available and understandable for everyone.</p>
+<p>OpenBSD's example shows us documentation can be better, with man pages describing how to use every aspect of the system. Emacs shows us how documentation can be accessible and interactive. Literate programming expands the possibilities even further.</p>
+<p>These are the first steps towards cohesive understandable software.</p>
+<p>I love Emacs and use it daily. It has some flaws. ↩</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://dial9-rs.github.io/blog/allocator-contention-in-a-tokio-service/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://gracefulliberty.com/articles/document-everything/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

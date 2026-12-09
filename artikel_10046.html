@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>How I Found an RCE on www.google.com</title>
+    <title>Most Brits are still unaware of January landline switch-off</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_10046.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,50 +15,54 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>How I Found an RCE on www.google.com</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-08</p>
+        <h1>Most Brits are still unaware of January landline switch-off</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-09</p>
         
         <div class="article-body">
-            <img src="https://simonkoeck.com/og/google-formbox-django-template-rce.png" alt="How I Found an RCE on www.google.com" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://image.theregister.com/254075.jpg?imageId=254075&amp;x=0&amp;y=0&amp;cropw=100&amp;croph=100&amp;panox=0&amp;panoy=0&amp;panow=100&amp;panoh=100&amp;width=1200&amp;height=683" alt="Most Brits are still unaware of January landline switch-off" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://simonkoeck.com/og/google-formbox-django-template-rce.png" alt="How I Found an RCE on www.google.com" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://image.theregister.com/254075.jpg?imageId=254075&x=0&y=0&cropw=100&croph=100&panox=0&panoy=0&panow=100&panoh=100&width=1200&height=683" alt="Most Brits are still unaware of January landline switch-off" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>A Google form compiled my answers as Django templates. From there, a Python generator led to every loaded module, the garbage collector handed me a Datastore token, and a self-deleting form definition ran my Python on www.google.com.</p>
-<p>It started with a Content Security Policy. The CSP on www.blog.youtube listed a submission URL under services.google.com/fb/. The root of services.google.com looked like a static site, but /fb/ answered with headers from a separate App Engine application, so I focused on /fb/.</p>
-<p>That application is Formbox, a service Google uses to host simple web forms, such as newsletter sign-ups and contact forms. The YouTube blogâs CSP allowed it because the blog sends a form submission there. Each form is a record in Datastore. Formbox renders the form, validates the answers, and stores the submission, including uploaded files. Some forms also pass submissions on to Marketo or Salesforce.</p>
-<p>I requested nonexistent paths, a missing form name, and a live form, and compared the responses. The differences gave me the route:</p>
-<p>Both methods worked without authentication. When the token field had the expected shape but an invalid value, validation failed and Formbox showed the form again with my input in it.</p>
-<p>That error page was a good test bench. I could change one field at a time and see what Formbox did with it.</p>
-<p>A template is a page with placeholders that the server fills in before sending the result. Thatâs safe as long as user input only goes into the placeholders. If user input becomes part of the template itself, the user can write their own placeholders, and the server evaluates them. This is called server-side template injection (SSTI).</p>
-<p>I started with plain HTML. <, >, &, and quotes all came back escaped. Django template syntax came back evaluated:</p>
-<p>The |add:7 filter syntax pointed to Django. Formbox was compiling my answer as a Django template, so escaping the HTML output couldnât help.</p>
-<p>The HTML escaping still got in the way, because it also changed quotes, so I couldnât write strings like "hello" inside my template.</p>
-<p>Formbox also registered a custom tag library called csp_render. Its render_csp tag renders a value as a template. I used one field to load the library and point the tag at a second POST parameter of the same request, one that wasnât a form field:</p>
-<p>form.data holds the raw submitted values, so the tag compiled payload as a fresh template, unescaped and with Formboxâs full context.</p>
-<p>In a Django template, {{ user.name }} reads name from user. If name is a method that takes no arguments, Django calls the method and uses the result. Lookups chain, so a.b.c resolves one step at a time.</p>
-<p>Djangoâs protections are narrow. Django blocks names that start with _, and wonât call methods marked with alters_data. Everything else on an object is reachable, so what matters is which objects the template can see.</p>
-<p>One of those objects was form.renderer.engine.engine.dirs.0, a Python pathlib.Path pointing at Formboxâs template folder. Path objects can list folders and read files, and Django called those methods for me:</p>
-<p>I confirmed reads of /etc/hostname, /proc/self/cmdline, /proc/version, and /proc/self/environ. These reads used the Path object directly, so the path restriction in Djangoâs {% include %} loader never applied. I also read Formboxâs Python source, which contained embedded production credentials.</p>
-<p>Another object was form_meta, the Datastore record for the form being shown. Its methods worked the same way:</p>
-<p>all() queries every form, so the template reached other formsâ stored settings without going through their access checks. I checked those records for the presence of Marketo client secrets, Salesforce configuration, and password-protected form settings.</p>
-<p>So far the template could only read. Next I looked for something in reach that could do more.</p>
-<p>That came from iterdir. When Django called iterdir, Python returned a generator, an object that produces values one at a time. A generator keeps a reference to its execution frame, and the frame holds the global variables of pathlib, the module where iterdir is defined. Those globals include sys:</p>
-<p>Neither gi_frame nor f_globals starts with _, so Django allowed both. Each step is documented Python behavior (generators, frames, sys.modules). Through sys.modules, the template could now reach any module Formbox had loaded, including its Datastore client and Pythonâs garbage collector.</p>
-<p>The template looped over sys.modules, found the Datastore client module by name, and started and rolled back a transaction. A shortened version:</p>
-<p>Django called Client, transaction, begin, and rollback as it resolved each name. The rollback meant no data changed, but the transaction made the client refresh its application credential.</p>
-<p>To find that credential, the template used the gc module. gc.get_objects() returns the objects tracked by Pythonâs garbage collector. The template searched a limited slice of that list for a credential with a valid token and printed the candidates into the page between marker strings. My local script checked each candidateâs scopes with Googleâs token-info endpoint and kept the Datastore-scoped token in memory.</p>
-<p>The Formbox source showed that forms are loaded from Datastore, and when a formâs form_definition_raw is empty, its stored form_definition is passed to eval:</p>
-<p>eval runs a string as Python code, so Datastore write access meant code execution in Formbox. The token worked against the Datastore API from outside Formbox. I generated a random form name, confirmed it didnât exist, and inserted a form under that name. The new formâs form_definition_raw was [], and its form_definition held my Python code.</p>
-<p>eval accepts a single expression, not statements, so the whole payload had to fit in one expression. It used a lambda with __import__() for the modules it needed, a tuple to run its steps in order, and [-1] to return the form fields Formbox expected. forms didnât need an import, because it was already in scope where Formbox called eval. The core of the payload, with repeated fields and import paths left out:</p>
-<p>When Formbox loads this form, the expression:</p>
-<p>PROOF_ID and UID_MARKER stand for random strings my script filled in. The real payload also hex-encoded the hostname and Python version so they survived rendering. As a fallback, my scriptâs finally block deleted the entry after checking that it was still the form my script created.</p>
-<p>On services.google.com, the template injection exposed a credential for google-formbox@appspot.gserviceaccount.com with the cloud-platform scope. A permissions check returned 58 granted permissions in the google-formbox project, covering Datastore, Cloud Storage, Cloud SQL, Kubernetes secrets, Artifact Registry, deployment services, and service-account operations.</p>
-<p>The Cloud permissions are only part of the picture. Formbox isnât a customer App Engine app. Itâs a first-party Google deployment, and its Python modules live under Googleâs internal google3 source tree. Internal Google App Engine deployments like this often have access to Stubby, Googleâs internal RPC system. Thatâs the real impact of code execution here: code running inside Formbox could potentially call internal Google services directly, beyond anything the service accountâs Cloud permissions allow. I stopped at the proof above and didnât make any Stubby calls, so I canât say which internal services this instance could reach.</p>
-<p>Googleâs fix closes the first step. Formbox now treats form answers as plain text on both services.google.com and www.google.com. Submitting {{ 6|add:7 }} returns {{ 6|add:7 }}, and the csp_render payload comes back as the tag text, unrendered. Without that first render, the rest of the chain canât be reached through the form.</p>
-<p>Normal Google Applications (T2), remote server-side code execution. The bug was reachable through www.google.com (Tier 1), but Google rated the RCE by the permissions it could operate with, which matched Tier 2.</p>
-<p>Thanks to the Google Bug Hunters team and the Formbox engineers for investigating and fixing this issue.</p>
+                <p>Industry needs to do more to warn users that the analog telephone service gets retired at the end of January, says Uswitch</p>
+<p>UK residents remain blissfully unaware that the landline phone network will be switched off at the end of January, with 85 percent of users reporting they did not know the deadline.</p>
+<p>This figure comes from price comparison service Uswitch, which claims that the vast majority of users still do not know the switch-off date is 31 January 2027, half aren’t even aware this is happening at all, and a further 28 percent are unsure.</p>
+<p>Its research shows that the industry has largely failed to make the general public aware of the looming deadline in the country-wide migration to all-digital services.</p>
+<p>This only applies to those with a BT line: many customers have their phone service provided by companies such as Virgin Media on a different network with a different schedule for the switchover.</p>
+<p>Openreach, the infrastructure arm of the UK’s former telecoms monopoly BT, issued a warning letter at the end of October to telecoms providers that use its nationwide network, as The Register reported at the time.</p>
+<p>Uswitch claims that Openreach’s own figures showed that roughly a million lines still hadn't migrated to Digital Voice services at the time that letter was sent.</p>
+<p>We asked Openreach for comment on the Uswitch findings, and if it was planning any further action to make people aware of the switch-off. Openreach already has an information page about the switch-off, but this is of little use if customers are unaware it is happening in the first place.</p>
+<p>For most home users, the switch-off will mean plugging their telephone into the back of their broadband router instead of the traditional wall socket. This is if they choose to continue with a landline phone service, as many people simply use a mobile phone for all calls these days.</p>
+<p>However, there are other devices than phones that rely on the legacy public switched telephone network (PSTN), which may include point-of-sale terminals, fire and security alarms, and personal care alarms for elderly and vulnerable people.</p>
+<p>Uswitch also highlights one of the drawbacks of the switchover to a Digital Voice service; if there is a power cut or your router loses power some other way, your phone will not work. This is in contrast to the legacy PSTN, where the exchange supplies a small amount of power to the handset.</p>
+<p>More than one in five (22 percent) of landline users believe their phone will still work in a power cut after the switchover, it says, while some expect their phone to stop working completely, that they will have to pay more, or will need a new handset to use digital services.</p>
+<p>“Most lines have already moved over, and for those that haven't, your provider will arrange the switch. With eight weeks until the old landline network closes, now is a good time to check where your line stands and what support is on offer,” said Uswitch broadband expert Max Beckett.</p>
+<p>"Most providers are writing to customers before their switch and offering extra help to vulnerable customers, including people with telecare alarms. Anyone who hasn't heard anything, or isn't sure what's happening with their line can contact their provider to check what support is available." ®</p>
+<p>Biotech CEO tries to prove Claude is sabotaging his code, a charge Anthropic denies</p>
+<p>The math police / They live inside of my head / The math police / They come to me in my bed</p>
+<p>PARTNER CONTENT: How to evaluate sovereign cloud infrastructure beyond certifications</p>
+<p>Record-setting year for Redmond's security flaws</p>
+<p>Gigabit networks seemed impractical, and buffer sizing debates raged for ages</p>
+<p>Maybe threats, tariffs, and capricious policies aren't great for business</p>
+<p>Biotech CEO tries to prove Claude is sabotaging his code, a charge Anthropic denies</p>
+<p>Academic researchers say the prevalence of benchmark gag clauses has surged</p>
+<p>AI agent helps intruder raid a logistics firm and two insurers in 5 days</p>
+<p>Another competing standard? More like the IEEE of agentic AI</p>
+<p>Plus a new LLM touting Gemma 4-like performance</p>
+<p>Calls for government to take over research and cloudy rivals to vet users</p>
+<p>Record-setting year for Redmond's security flaws</p>
+<p>Here's hoping you're in a kernel update-level holiday lull right about now</p>
+<p>Security biz insists customer data is safe, but questions remain over blanket license revocation</p>
+<p>Woolworths’ Australian stores still open following loyalty scheme data breach, but now all e-commerce is down</p>
+<p>Maybe threats, tariffs, and capricious policies aren't great for business</p>
+<p>Creator turns to coding assistants as AI-generated bug reports swamp small team</p>
+<p>Claude and kin lend a hand to computing's more unconventional projects</p>
+<p>New contribution policy bars chatbot credits in commits, while downstream Nura maintains its ban</p>
+<p>Commercial reality pushes for signed, sealed kernels and more</p>
+<p>Scott Hanselman's open source Calendar and People alternatives offer somewhere to go after December 16 retirement</p>
+<p>Contact usAdvertise with usWho we areNewsletter</p>
+<p>The Next PlatformDevClassBlocks and FilesSituation Publishing</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://simonkoeck.com/writeups/google-formbox-django-template-rce" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.theregister.com/networks/2026/12/07/most-brits-are-still-unaware-of-january-landline-switch-off/5314957" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

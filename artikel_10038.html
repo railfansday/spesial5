@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Life in the fastlanes (2024)</title>
+    <title>Introducing OlmoEarth embeddings: Custom embedding exports from OlmoEarth Studio for downstream analysis</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_10038.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,168 +15,46 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Life in the fastlanes (2024)</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-08</p>
+        <h1>Introducing OlmoEarth embeddings: Custom embedding exports from OlmoEarth Studio for downstream analysis</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-09</p>
         
         <div class="article-body">
-            <img src="https://spiraldb.com/blog/life-in-the-fastlanes/opengraph-image-d09wn6?02662a7c34412feb" alt="Life in the fastlanes (2024)" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://cdn-uploads.huggingface.co/production/uploads/638e39b249de7ae552d977b5/u9KR_QjSYF7mJIbRE3Ni8.jpeg" alt="Introducing OlmoEarth embeddings: Custom embedding exports from OlmoEarth Studio for downstream analysis" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://spiraldb.com/blog/life-in-the-fastlanes/opengraph-image-d09wn6?02662a7c34412feb" alt="Life in the fastlanes (2024)" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://cdn-uploads.huggingface.co/production/uploads/638e39b249de7ae552d977b5/u9KR_QjSYF7mJIbRE3Ni8.jpeg" alt="Introducing OlmoEarth embeddings: Custom embedding exports from OlmoEarth Studio for downstream analysis" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Build on one copy of your data, in your own bucket.</p>
-<p>Vortex is our
-open-source Rust library for compressed Arrow. If you want to have compressed
-Arrow arrays on-disk, in-memory, or over-the-wire, Vortex is designed to help
-out.</p>
-<p>Of course, a compressed Arrow library wouldn’t be much good without a set of
-compression codecs. While Vortex codecs are fully extensible, we ship a handful
-of state-of-the-art codecs out of the box, including the namesake of this post:
-FastLanes.</p>
-<p>Be sure to check out and star our
-Rust port of FastLanes
-🦀 on GitHub.</p>
-<p>The FastLanes paper was published in May 2023 by
-Azim Afroozeh
-and
-Peter Boncz
-from the CWI in Amsterdam.</p>
-<p>🎓 Azim Afroozeh and Peter Boncz. 2023. The FastLanes Compression
-Layout: Decoding > 100 Billion Integers per Second with Scalar Code.
-Proc. VLDB Endow. 16, 9 (May 2023),
-2132–2144.
-https://doi.org/10.14778/3598581.3598587</p>
-<p>Breaking down the title of the paper, we have two statements:</p>
-<p>Decoding >100 billion integers per second…</p>
-<p>To put the first statement into context, on a regular MacBook CPU running at
-~3.5GHz, that would equate to ~28.5 integers per CPU cycle. This is of
-course just napkin math, not a benchmarking result, so take it with a hefty
-pinch of salt. But for those even somewhat familiar with how a CPU works, that’s
-a really quite astounding number.</p>
-<p>The second point is perhaps more interesting. Scalar code, in this case, means
-there is no use of any architecture-specific compiler intrinsics as would
-typically be required to make effective use of SIMD (single instruction,
-multiple data) instructions.</p>
-<p>FastLanes therefore provides a way to write incredibly high-performance
-compression codecs in a fully portable way.</p>
-<p>There’s no messing around with
-intrinsics,
-and no use of SIMD abstractions like Rust’s
-std::simd
-or C++’s Highway.
-Instead relying entirely on LLVM’s ability to auto-vectorize certain loops.</p>
-<p>Our exploration of FastLanes will be split into two parts:</p>
-<p>This first post looks at the main building block of FastLanes: auto-vectorized
-bit-packing.</p>
-<p>The second post will then look at the FastLanes unified transpose ordering. A
-clever shuffling of array elements that enables SIMD parallelism for encodings
-that appear to be very serial, such as delta and run-length.</p>
-<p>Let’s start with a general refresher on bit-packing.</p>
-<p>In the fast-paced, high-stakes world of compression, the real game is all about
-unsigned integers. If we can convert our data into low-valued positive integers,
-we’re doing pretty well. That’s because bit-packing is incredibly simple and
-incredibly effective.</p>
-<p>👀 We’ll see just how important this idea is in a future post on compressing
-floating point data with ALP.</p>
-<p>Suppose we have a small unsigned 32-bit integer, say, 17. The (big-endian) bits
-in memory look like this:</p>
-<p>It is immediately obvious in binary form that there’s a lot of unused bits. We
-only really care about the final 5-bits worth of information.</p>
-<p>So when we talk about bit-packing u32 into u5, we mean taking a sequence of
-32-bit integers and squeezing them into adjacent runs of 5 bits.</p>
-<p>If we ever find ourselves with signed negative signed integers, we can easily
-get rid of the sign bit by applying either frame-of-reference encoding (adding
-an offset to shift all numbers positive), or zig-zag encoding (rotating all the
-bits left by one so the sign bit moves to the last position).</p>
-<p>Not all loops can be auto-vectorized to use SIMD. Instead of asking the general
-and very complex question of which ones can be, we’re going to look at the
-single case of loop vectorization that’s relevant to FastLanes.</p>
-<p>In this case, vectorization occurs when each iteration of the loop applies the
-same set of instructions to the same relative offsets of the input and output
-arrays.</p>
-<p>The following example shows each iteration of the loop executing two loads, an
-addition, and a store operation.</p>
-<p>Supposing our CPU supports these three operations over 4-lane u32 SIMD registers
-(u32x4), then we can unroll our loop 4 times. Note that the compiler may have to
-add an instance of the un-vectorized loop to handle the tail when N isn’t known
-to be a multiple of 4).</p>
-<p>We can then see how LLVM is able to vectorize this loop to operate over 4
-elements concurrently.</p>
-<p>If our CPU instead only supported u32x2 SIMD registers, the loop vectorizer
-would unroll it only twice.</p>
-<p>The tricky thing with bit-packing, and the problem that FastLanes addresses, is
-how to layout the packed bits such that the same compressed array data can be
-read on both of these CPUs, whether they are running with 2 lanes, 4 lanes, or
-even up to 32 lanes.</p>
-<p>FastLanes implements all of its codecs over individual vectors of 1024 elements.</p>
-<p>We're going to walk through the FastLanes scalar implementation of bit-packing
-u8 into u3 in semi-pseudo Rust. We therefore define our unpacked width T = 8,
-and our packed width W = 3.</p>
-<p>Note that for the sake of simplicity and alignment, our packed array also has
-type u8 even though it contains contiguous 3-bit integers. The output array
-will therefore have length W * 1024 / T = 384.</p>
-<p>The FastLanes paper defines a virtual 1024-bit SIMD register called MM1024. “MM”
-is a nod to the naming convention of Intel SIMD registers, and we say “virtual”
-because the widest SIMD register today has only 512 bits.</p>
-<p>Conceptually, FastLanes uses these MM1024 registers to process batches of 1024
-elements, 1024 bits at a time.</p>
-<p>If we write our code to support these 1024-bit registers, then it necessarily
-supports all smaller SIMD widths too. The compiler can simply swap a single
-MM1024 add instruction for 2x512-bit instructions, 4x256-bit instructions, and
-so on.</p>
-<p>Armed with our newfound knowledge of loop vectorization and a magic 1024-bit
-SIMD register, we can write ourselves an outer-loop such that–were we to compile
-for our uber-modern magic CPU–it would vectorize to use MM1024 registers. Sadly,
-such a CPU doesn’t yet exist.</p>
-<p>This means we want an outer-loop of 1024-bits / T = 128 virtual SIMD lanes.</p>
-<p>For example, if our CPU only supports 256-bit SIMD, then LLVM will vectorize our
-loop to run over the maximum possible 256-bits / T = 32 lanes at a time.</p>
-<p>With our loop iterating over 1024-bits / T = 128 lanes, it’s helpful to
-visualize what this means for our input array. We first imagine rearranging our
-vector into T rows of 128 lanes (columns) each.</p>
-<p>Within each lane, we step forward 128 elements at a time over T rows in order
-to pack T  T** bits into **T  W bits. Our output array can be laid out
-analogously, and is also accessed in increments of 128.</p>
-<p>Each input element must then be masked and shifted into the correct position in
-the output array. The first integer packs into bits 0-3, and the second into
-3-6. The third is where things get fiddly, we need to store 2 bit in the
-remainder of the first output byte, and carry 1 bit over the next output byte.</p>
-<p>We can now write a body for our outer loop that takes each element of the input
-lane, applies a 3-bit mask, shifts the masked bits into position, accumulates
-them into a tmp variable, and then writes to one of W packed output
-elements.</p>
-<p>Full Rust implementation of the u8 -> u3 bit-packing kernel</p>
-<p>All that’s left is to verify that the code does indeed compile to what we expect
-using the
-cargo-show-asm
-tool.</p>
-<p>Extract of the generated ASM with ARM NEON</p>
-<p>On an M2 MacBook, the ARM suffix “.16b” indicates that we’re operating with a
-u8x16 SIMD register, as we’d expect with ARM’s 128-bit NEON instruction set.</p>
-<p>Partly as an exercise to better understand FastLanes, and partly to avoid using
-FFI, we wrote a
-Rust port of FastLanes
-🦀.</p>
-<p>While the original FastLanes consists of several thousand lines of generated
-code, the Rust implementation makes extensive use of macros to compute the mask
-and shift of each element at compile-time.</p>
-<p>The FastLanes Rust implementation of the above kernel, admittedly with most of
-the logic hidden inside the pack! macro, looks like this:</p>
-<p>The bit-packing kernel from FastLanes Rust</p>
-<p>This structure makes it trivial to implement additional compression codecs, like
-frame-of-reference and delta.</p>
-<p>↔️ We explore how the FastLanes unified transpose order enables vectorization
-of delta encoding.</p>
-<p>🏎️ We learn how to implement our own FastLanes-accelerated compression codecs.</p>
-<p>🌶️ We look at why FastLanes Rust is NOT binary compatible with the original
-FastLanes</p>
-<p>Spiral keeps video, sensor streams, agent traces, spatial data, and rows in one system. Analytics, search, and training read them straight from object storage.</p>
-<p>On TPC-DS at SF100 and SF1000, switching from Parquet to Vortex on Iceberg reduced Spark query runtimes by 30% to 38%. Runtime filters help explain the gap.</p>
-<p>How choosing to store data in columns instead of rows dramatically changes the way in which a database system works.</p>
-<p>With the release of DuckDB 2.0, we look at how the Vortex core extension speeds up queries by computing over compressed data, and how to read and write Vortex files from DuckDB.</p>
-<p>Min-max statistics are aggregates computed at write time. Treated that way, they can answer queries, not just skip data.</p>
-<p>Keep one copy of your data, and build everything on it.</p>
+                <p>📄 Tech Report: https://allenai.org/papers/olmoearth | 📊 Documentation: https://docs.olmoearth.allenai.org/embeddings | 💻 Learn more about OlmoEarth: https://allenai.org/olmoearth</p>
+<p>OlmoEarth Studio, our platform for building Earth observation models, now lets you compute and export embedding vectors—compact numerical representations of Earth-observation data produced by our open source OlmoEarth foundation models. The source code and model weights are publicly available alongside the research paper, so the community can inspect exactly how these embeddings are generated.</p>
+<p>Embeddings are a fast, cost-effective entry point for leveraging OlmoEarth: they support a wide range of downstream tasks, from similarity search to segmentation to unsupervised exploration. Locations with similar surface characteristics end up with similar vectors; locations that differ land far apart. OlmoEarth embeddings have shown strong performance in our own benchmarking and in independent evaluations. The exported Cloud-Optimized GeoTIFFs (COGs) are lightweight and easy to share. Choose your area of interest, time range, encoder variant, resolution, and imagery sources via the Studio UI or API, and get back a COG you can use however you like. If your application requires higher performance, Studio also supports supervised fine-tuning (SFT).</p>
+<p>Custom-computed embeddings are now available for users of OlmoEarth Studio. Reach out if you're interested in gaining access. Instructions for using the publicly available OlmoEarth models to compute your own embeddings are available here.</p>
+<p>Global structure in OlmoEarth embeddings from seasonal Sentinel-2 imagery across 1.1M samples. Colors indicate 15 k-means clusters in a PCA-reduced embedding space.</p>
+<p>Computing embeddings follows the same workflow as any other prediction in Studio. First configure a model and run it, and then download the results. Several parameters tailor the output:</p>
+<p>Different visualization options applied to the same embedding raster.</p>
+<p>Studio delivers a COG with one band per embedding dimension. Vectors are stored as signed 8-bit integers (int8). Values range from -127 to +127, with -128 reserved for nodata. To recover floating-point vectors, see dequantize_embeddings in olmoearth_pretrain.</p>
+<p>Because everything is computed on demand rather than pulled from a pre-computed global archive, your embeddings reflect exactly the conditions you care about. You can generate monthly embeddings to capture seasonal dynamics, not just annual snapshots.</p>
+<p>The examples below all use OlmoEarth-v1-Tiny (192-dim) embeddings at 40-meter resolution with Sentinel-2 L2A composites (annual for most examples; monthly for change detection). Tiny is a lightweight encoder but still highly performant; for your own applications, you can swap it for a larger variant at the cost of higher compute and storage.</p>
+<p>Pick a query pixel, extract its embedding, and compute cosine similarity against every other pixel. The result is a heatmap showing where the landscape looks most and least like your query pixel.</p>
+<p>This query sits near the Merced urban center in California. Urban fabric and road corridors light up coherently while agricultural parcels stay dark. The model distinguishes built-up surfaces from cropland without any labels.</p>
+<p>Switching the query to a small agricultural window, we define the query vector as the mean of the embedding vectors over that window, then pull Sentinel-2 imagery at the highest- and lowest-similarity locations to see what the model treats as similar and dissimilar.</p>
+<p>The most similar patches (0.89 and above) are all agricultural parcels with irrigated fields. The least similar (around zero) are an airport with surrounding bare ground, a reservoir with dry terrain, and arid rangeland. No training data, no labels, just a dot product in embedding space.</p>
+<p>Similarity search tells you "where is it like this?" but sometimes you need discrete labels across a region. Because the representations are already rich, a simple linear classifier can produce a wall-to-wall land-cover map from very few labeled pixels.</p>
+<p>To test this, we labeled just 60 pixels (20 per class) over Ca Mau, Vietnam, a coastal mangrove region. Using ESA WorldCover 2021 as the label source for three classes (mangrove, water, other), we randomly sampled 20 pixels per class, trained a logistic regression with per-feature standardization, and predicted every pixel in the region.</p>
+<p>From 60 labeled pixels, the classifier produces a coherent map with weighted F1 = 0.84. Mangrove stands, tidal channels, and open water are delineated across the entire region. The classifier saturates quickly: increasing from 30 to 300 labels barely changes accuracy, because the embeddings are doing most of the heavy lifting.</p>
+<p>The core of the analysis is a few lines of Python:</p>
+<p>This is a linear probe, a standard evaluation for foundation models. The fact that a logistic regression over 192 dimensions recovers land-cover boundaries from so few labels means the Tiny encoder has organized these ecological distinctions during pretraining. Larger variants (Base, 768-dim) encode even richer representations.</p>
+<p>If you have ground-truth polygons, field survey points, or a coarse existing map, you can train a similar classifier and produce a wall-to-wall map for your own region of interest.</p>
+<p>Because Studio can generate embeddings at any temporal resolution (monthly through annual), you can compare two time periods directly to identify where surface conditions have changed. Below, we computed monthly Sentinel-2 embeddings for the same region in September 2023 and September 2024 and measured per-pixel cosine distance. The Park Fire (July-September 2024) burn scar in Butte County, California lights up immediately.</p>
+<p>No labels or training required—just two embedding COGs and a few lines of Python.</p>
+<p>Sometimes you have no query location or reference labels. You just want to understand what structure exists in the embeddings. Principal Component Analysis (PCA) is a clean way to do this: reduce to three dimensions, map to R/G/B, and display as a false-color image. Similar embeddings get similar colors automatically.</p>
+<p>Flevoland, in the Netherlands, is a reclaimed polder landscape with a regular grid of agricultural parcels. The PCA false-color image reproduces those boundaries with high fidelity. Different crop types, water bodies, and urban areas each get distinct hues. The embedding has internalized landscape structure without ever being told what a parcel or crop is.</p>
+<p>This kind of unsupervised view is a quick way to see what structure the model has picked up across your area of interest.</p>
+<p>Similarity search, few-shot segmentation, change detection, and PCA exploration are simple operations on standard raster data that run in seconds. The power comes from the embeddings: learned representations that compress earth observation data into vectors capturing rich information about each location from many sensors and millions of training examples.</p>
+<p>Custom embedding exports are available now. Create a project, configure an embeddings model, and compute your embeddings. The exported GeoTIFF works with any geospatial tool: QGIS, GDAL, rasterio, or your own scripts. For end-to-end code reproducing the examples in this post, see the embeddings tutorial, which includes working code for similarity search, few-shot segmentation, change detection, and PCA visualization. To get hands-on without any local setup, try the Colab notebook.</p>
+<p>The examples in this post all use frozen embeddings with no task-specific training. Embeddings are a great entry point for leveraging OlmoEarth: they enable fast, cost-effective generation of results, work well in resource-constrained environments, and are easy to share. For applications that require higher performance, OlmoEarth Studio also supports SFT, training a task-specific model head on your own labels, which typically outperforms linear probes on frozen features.</p>
+<p>While we are always working to improve our pretraining approaches, it's important to check the quality of the embeddings for your use case using some of the techniques described above. Performance also depends on the quality of the input imagery—persistent cloud cover, atmospheric artifacts, or missing observations in the composite period can affect the resulting vectors.</p>
+<p>Sentinel-2 L2A imagery from the European Space Agency, accessed via Microsoft Planetary Computer. ESA WorldCover 2021 v200 for mangrove reference. The global clustering visualization uses OlmoEarth-v1-Base (768-dim) with seasonal Sentinel-2 composites at patch size 8, instance-level embeddings over 1.1M pretraining samples.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://spiraldb.com/blog/life-in-the-fastlanes" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://huggingface.co/blog/allenai/olmoearth-embeddings" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
