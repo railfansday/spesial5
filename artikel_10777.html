@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>What to get right before you ship webhooks</title>
+    <title>Physicists discover “astonishing” property of light that defies expectations</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_10777.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,61 +15,70 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>What to get right before you ship webhooks</h1>
+        <h1>Physicists discover “astonishing” property of light that defies expectations</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-09</p>
         
         <div class="article-body">
-            <img src="https://uploads.sitepoint.com/wp-content/uploads/medium_What_to_get_right_before_you_ship_webhooks_199c51f01e.webp" alt="What to get right before you ship webhooks" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://www.sciencedaily.com/images/1920/multidimensional-quantum-light-data-communications.webp" alt="Physicists discover “astonishing” property of light that defies expectations" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://uploads.sitepoint.com/wp-content/uploads/medium_What_to_get_right_before_you_ship_webhooks_199c51f01e.webp" alt="What to get right before you ship webhooks" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://www.sciencedaily.com/images/1920/multidimensional-quantum-light-data-communications.webp" alt="Physicists discover “astonishing” property of light that defies expectations" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Stay up to date with AI tools, model releases, and developer workflows that matter.</p>
-<p>OpenAI, Anthropic, Gemini, and Cursor are all sending webhooks now, and all four built them on Standard Webhooks, the open spec written by Svix. Downloads of the spec's npm package went from 1.7 million a month in September 2025 to 220 million a month currently.</p>
-<p>This may be boring to hear for the nth time, but the reason is agents. An individual person checks on a running job a few times. An agent told to watch for changes checks every resource, every minute, for as long as it runs, and almost every one of those requests comes back with nothing new. An agent that starts a job, polls until it finishes, and then starts the next one spends most of its time waiting: six steps with 15 seconds of polling each add 90 seconds, even when every operation is fast. Polling more often adds load, and polling less often adds delay, so there's not really a sweet spot.</p>
-<p>An event-driven API gets rid of that trade-off. It tells consumers when something changed or finished, so they stop asking. That matters most for work that runs for minutes or hours, like batch inference, fine-tuning, and video generation, and many APIs still don't offer it. Of the 57 AI APIs with long-running jobs that Svix reviewed for its State of Webhooks 2027 report, 19 make you poll for the result.</p>
-<p>Webhooks are how most APIs push those events, and you can get a v1 out pretty fast. Making it dependable is an infrastructure problem, which is a class of problem that requires more time by default. Before you ship webhooks, you need an append-only event log behind every delivery, a fixed event format, signed payloads, retries with backoff, event IDs receivers can deduplicate on, per-endpoint isolation, and delivery logs your customers can read. If you skip one of these things, a customer is just going to bring it up later.</p>
-<p>Each section below covers one of them with adaptable code, and Standard Webhooks works with existing verification libraries in most languages.</p>
-<p>If the request handler that changes the data also sends the webhook, a crash between the commit and the HTTP call loses the event, and nothing records that it should have gone out. A customer whose endpoint was down for longer than your retry window has no way to find out what they missed.</p>
-<p>Both problems go away if you write each event to an append-only table, scoped per customer, in the same transaction as the change. Webhooks are delivered from that table, and the same table backs an HTTP endpoint customers can read from a cursor. Svix calls this design POKE (Publish Once, Kickoff Everywhere). Build the log first: a consumer who misses a webhook needs somewhere to resume from.</p>
-<p>Every code path that changes state calls one helper inside its own transaction:</p>
-<p>Pass the helper the transaction handle. An insert through the connection pool commits separately, so you can end up with the event and no change, or the change and no event.</p>
-<p>The advisory lock prevents a subtler bug. Postgres assigns sequence values at insert time, but rows only become visible at commit. With two concurrent writers, a reader can see ID 102, store it as its cursor, and then never see ID 101 when the slower transaction commits. Holding a per-customer lock until commit makes each customer's events visible in ID order.</p>
-<p>Reading the log is one indexed range query. The endpoint returns a cursor even when there are no new events, so a client can always store it and ask again later:</p>
-<p>authenticate stands in for the middleware that already protects your API and sets req.customerId. That scoping stops one customer from reading another's events. A customer who was offline for a week asks for events after their last cursor and gets everything they missed, in order. Publish your retention period, since it limits how far back that works. The same log can also serve synthetic created events for existing records when a new integration needs to load its initial state.</p>
-<p>Customers write handlers against your payloads, so you'll be supporting every field you ship.</p>
-<p>Give each event an id, type, timestamp, and data. Use the log row's ID as the event ID so webhooks and the pull endpoint agree. Name types as a resource plus a past-tense action, like invoice.paid, and publish a catalog with an example payload for each type.</p>
-<p>Emit an event for each state change a consumer would otherwise poll for. Deletions are the ones teams forget most. Long-running jobs need completion and failure events, such as export.completed and export.failed.</p>
-<p>Adding a field is safe. Removing or renaming one breaks handlers, so ship a new type such as invoice.paid.v2 and keep sending the old one until customers have moved over.</p>
-<p>Anyone who finds a customer's webhook URL can POST a fake invoice.paid to it. A signature lets the receiver confirm the request came from you, wasn't modified in transit, and isn't an old request being replayed.</p>
-<p>Standard Webhooks signs the string id.timestamp.body with HMAC-SHA256, using a separate secret for each endpoint. Including the timestamp is what lets receivers reject old requests. Generate secrets with "whsec_" + crypto.randomBytes(24).toString("base64").</p>
-<p>Send the result in three headers. The ID comes from the log and stays the same on every retry. The timestamp is the time of the current attempt, so each retry gets a new signature.</p>
-<p>Receivers need the matching check, so put it in your docs:</p>
-<p>The function takes the raw body because frameworks that parse JSON and serialize it again change the bytes, and the signature stops matching. It compares with crypto.timingSafeEqual, since === returns faster on an early mismatch and leaks timing information. It rejects requests more than five minutes old to block replays. The signature header is a space-separated list so that during a secret rotation you can send one signature per secret and the receiver accepts either.</p>
-<p>That code shows how the scheme works. In production, use a Standard Webhooks library on both ends. It implements the same algorithm:</p>
-<p>Receiving endpoints go down during deploys and outages, and they return errors when they're rate limited. If you only try once, each of those is a lost webhook.</p>
-<p>Count any non-2xx response as a failure, redirects included. Following a redirect to an arbitrary host is a security problem in its own right. Count slow responses as failures too. The code below gives up after 15 seconds. Publish whatever limit you pick, because customer handlers have to respond within it.</p>
-<p>These delays match the schedule Svix runs in production: eight attempts over a little more than 27 hours. The early retries cover restarts. The later ones give someone time to notice an outage and fix it. After each failure, pass the number of attempts so far to nextAttemptAt, and when it returns null, mark the delivery as failed. The event is still in the log, so once the customer fixes their server they can replay it or read it from the pull endpoint.</p>
-<p>Store attempt state in a table next to the log. Timers in process memory disappear when the process restarts, and you don't need a message broker to avoid that.</p>
-<p>Decide what happens to endpoints that never come back. Svix disables an endpoint after five days of continuous failure and emits an event so the sender can tell the customer. Pick your own threshold, notify the customer when you disable their endpoint, and let them turn it back on.</p>
-<p>Retries mean some events arrive twice. Usually the receiver processed the event but timed out before you saw its response, so you sent it again. Senders accept this at-least-once behavior because the alternative is dropping events, and receivers handle the duplicates.</p>
-<p>Receivers deduplicate on webhook-id, which doesn't change between retries. The insert that stores the event can also be the duplicate check:</p>
-<p>webhook_inbox needs a text primary key id and a jsonb column payload. The handler verifies the signature, stores the event, and returns 204. A background worker processes the inbox, so the handler responds well within the sender's timeout. express.raw gives the route the unparsed body that verification needs.</p>
-<p>Put this pattern in your docs with a note about ordering. Events in the log have a fixed order, but webhook deliveries don't always arrive in it. A retried invoice.created can land after invoice.paid. Receivers should keep whichever event has the newer updated_at, or read the pull endpoint when they need strict ordering.</p>
-<p>With a shared worker pool, one customer's hanging endpoint can tie up every worker for the full timeout while other customers' events wait. Limit concurrent deliveries per endpoint, and slow down delivery to endpoints that keep failing.</p>
-<p>Customer-supplied URLs are also an attack surface. Someone can register http://169.254.169.254/ or an internal hostname and get your servers to call your cloud metadata service or private network. This is server-side request forgery (SSRF). Resolve the hostname before connecting, reject private and loopback addresses, and don't follow redirects. The delivery code sets redirect: "manual" for this reason.</p>
-<p>Without a self-serve view, every "did you send it?" question goes to an engineer who has to search logs.</p>
-<p>Give customers a page to add and remove endpoints, choose event types, and rotate secrets. For each message, show every attempt with its timestamp, status code, and response body. The response body usually contains the customer's own error message. Add buttons to replay a failed message and to send a test event.</p>
-<p>Expose the same operations in your API. Creating an endpoint and choosing its event types should take one authenticated request, because scripts and AI agents now set up a lot of integrations and can't click through a dashboard.</p>
-<p>This is the biggest item here because it needs a UI, and it's the one teams most often leave out of the first release.</p>
-<p>You can build all of this yourself, and many teams have. It comes down to the fact that it's cheap to manage delivery for 99% of your webhooks, but it's nontrivial to guarantee it for 100% of them. This is also ignoring the UX side such as offering the customer portal for your customers to manage their webhooks in.</p>
-<p>Svix, which sponsored this article, handles webhook delivery. You keep the event log and decide what goes in it. A small relay reads new rows and passes each one to Svix:</p>
-<p>Svix also hosts the debugging portal. This call returns a single-use link where the customer can manage endpoints, read delivery logs, and replay messages:</p>
-<p>The free tier includes 50,000 messages a month and doesn't require a credit card.</p>
-<p>Before the first customer registers an endpoint, you should be able to answer yes to each of these:</p>
-<p>Sponsored posts are provided by our content partners. Thank you for supporting the partners who make SitePoint possible.</p>
-<p>Get the freshest news and resources for developers, designers and digital creators in your inbox each week</p>
+                <p>Scientists have discovered a surprising ability of light that allows it to develop spinning patterns as it moves through empty space, without relying on special lenses, mirrors, or materials. The finding reveals that light possesses a hidden geometric structure that can influence its behavior in ways researchers previously thought were difficult to achieve.</p>
+<p>The discovery comes from an international team led by researchers at the University of East Anglia (UEA) in the United Kingdom, working with scientists in South Africa. Their experiments demonstrate that carefully prepared light can be controlled through its own internal geometry, offering a new approach to manipulating how light spins and twists.</p>
+<p>The findings challenge long-standing assumptions about how different properties of light interact. They could eventually lead to more sensitive medical tests, faster and more secure communications, and advanced quantum technologies that use light to transmit and protect information.</p>
+<p>Why the Direction of Light's Spin Matters</p>
+<p>One of the most intriguing aspects of the discovery involves chirality, a scientific term describing the difference between left-handed and right-handed structures.</p>
+<p>Human hands provide a familiar example. Although they are mirror images of each other, a left hand cannot be perfectly superimposed on a right hand. Many molecules have a similar property, including compounds used in medicines. Two versions of the same molecule can have nearly identical chemical structures yet produce very different effects in the body.</p>
+<p>Scientists can distinguish these molecular forms by studying how they interact with light that has a particular rotational behavior. Traditionally, producing and controlling such light has often involved specialized materials, carefully designed surfaces, or powerful lenses that focus beams extremely tightly.</p>
+<p>The research demonstrates that appropriately prepared light can develop this behavior naturally as it travels, without requiring those additional optical components.</p>
+<p>"Our work shows that light can naturally develop this handed behavior all on its own," said Dr. Kayn Forbes from UEA's School of Chemistry, Pharmacy and Pharmacology.</p>
+<p>"You just have to prepare it in the right way.</p>
+<p>"Most people think of light as traveling in straight lines. But scientists can also create structured light -- light whose brightness, shape, and direction are carefully arranged.</p>
+<p>"One extreme example is light that twists as it travels, forming a corkscrew shape known as an optical vortex. Each twist can carry information, making this kind of light valuable for high-speed internet, secure communications, and advanced sensors.</p>
+<p>"Light can also spin as it travels, depending on how it is polarized. This spin can be left-handed or right-handed -- another form of chirality."</p>
+<p>Scientists Discover How Light Develops a Hidden Spin</p>
+<p>Light can exhibit different kinds of rotational behavior. An optical vortex, for example, has a wave pattern that twists around its direction of travel, much like a corkscrew. Light also has a property known as polarization, which describes how its electric field oscillates. Certain polarization patterns produce a form of rotation called spin.</p>
+<p>Physicists have long studied the relationship between these two properties. However, the interactions responsible for the newly observed effect were generally considered extremely weak and difficult to detect without specialized experimental conditions.</p>
+<p>The researchers found that the situation changes when a beam of light is prepared in a particular balanced configuration.</p>
+<p>Under those conditions, the beam can initially have no spin, yet distinct regions with spinning behavior emerge as it travels through free space. The effect does not require the light to pass through engineered materials or additional optical devices.</p>
+<p>"It starts off with no spin at all," explained MSc student Light Mkhumbuza, who carried out key experiments. "But as the beam travels forward, spinning regions appear and separate out -- almost as if the spin was hiding and then revealed itself."</p>
+<p>Rather than creating spin through an external optical component, the researchers demonstrated how the beam's existing internal structure can determine where spinning regions develop during propagation.</p>
+<p>To explain this unexpected behavior, the researchers turned to topology, a mathematical field concerned with properties that remain unchanged when objects are continuously stretched, bent, or reshaped.</p>
+<p>Dr. Isaac Nape, from the University of the Witwatersrand in Johannesburg, South Africa, offered a simple way to understand the concept.</p>
+<p>"To explain it, imagine a mug and a doughnut," he said. "You can morph one into the other without tearing it, because they both have one hole. That hole is a topological feature."</p>
+<p>The researchers found that structured light possesses its own topological characteristics, encoded in the arrangement of its polarization.</p>
+<p>This underlying pattern acts like a mathematical fingerprint. Even as the light beam changes shape while traveling, its topological structure remains, influencing how different regions of the beam evolve.</p>
+<p>As a result, the arrangement of the light itself can determine where its left-handed and right-handed spinning patterns become visible.</p>
+<p>The discovery gives scientists a way to guide this behavior by designing the beam's initial structure, rather than depending on specialized materials to produce the desired effect.</p>
+<p>"This gives us a completely new tuning knob for light. By adjusting its topology, we can decide how and where chirality appears," said Dr. Nape.</p>
+<p>Potential Breakthroughs in Medicine and Communications</p>
+<p>The ability to control light through its geometry could eventually make several important optical technologies simpler, more affordable, and more versatile.</p>
+<p>One particularly promising application involves medical diagnostics and pharmaceutical research. Because many biologically important molecules have left-handed and right-handed forms, carefully structured light could help scientists identify these differences with greater sensitivity. Such tools could be valuable for evaluating drug safety and detecting biological markers associated with disease.</p>
+<p>The same principles could support smaller optical sensors capable of identifying chemicals or biological substances without requiring large, sophisticated laboratory instruments.</p>
+<p>Communications technology could also benefit. By encoding information into different twisting and spinning patterns, researchers may be able to increase the amount of data carried by individual light beams. This could contribute to faster optical communications, improved information security, and future quantum networks.</p>
+<p>Other potential uses include manipulating microscopic particles, cells, and molecules with light, as well as developing more resilient quantum systems. Topological properties may help protect delicate quantum information against certain forms of noise and interference.</p>
+<p>"The implications are wide-ranging," said Dr. Forbes. "This work could lead to simpler and more sensitive medical tests, especially in drug development.</p>
+<p>"It could also be used to pack more information into laser beams -- boosting data capacity for communications, including future quantum networks.</p>
+<p>"And because the effect doesn't rely on fragile materials or precision-engineered surfaces, it could be easier and cheaper to use in real-world technologies.</p>
+<p>"This research could lay the foundations for a new generation of light-based technologies, by showing that light's behavior can be controlled using its own internal geometry," he added.</p>
+<p>These applications remain possibilities for future development, but the underlying discovery provides researchers with another way to design and control the behavior of light.</p>
+<p>A Hidden Property of Light Finally Revealed</p>
+<p>For decades, scientists have relied on increasingly sophisticated optical equipment to produce and manipulate unusual forms of light. The findings suggest that some of these behaviors can instead arise from carefully designed structures already encoded within a light beam.</p>
+<p>By showing how topology governs the emergence of spinning regions during propagation, the team has revealed a previously underappreciated connection between light's geometry and its physical behavior.</p>
+<p>The discovery also illustrates how much remains to be learned about something as familiar and extensively studied as light.</p>
+<p>"For something so familiar, light is proving to be far richer, stranger and more powerful than anyone imagined," said Dr. Forbes.</p>
+<p>"And astonishingly, this new behavior has been there all along -- just waiting to be seen."</p>
+<p>The research, 'Topological Control of Chirality and Spin with Structured Light', was published in the journal Light: Science & Applications.</p>
+<p>Materials provided by University of East Anglia. Note: Content may be edited for style and length.</p>
+<p>Rare 4.1-Billion-Year-Old Meteorite Reveals a Surprisingly Earth-Like Mars</p>
+<p>Unexpected Fish Are Appearing in the Arctic and Scientists Are Worried About Narwhals</p>
+<p>Just Four Days of High-Fat Eating Can Send the Immune System Into Overdrive</p>
+<p>The Parts of Fruits and Vegetables You Throw Away Could Improve Your Health and Help Save the Planet</p>
+<p>Stay informed with ScienceDaily's free email newsletter, updated daily and weekly. Or view our many newsfeeds in your RSS reader:</p>
+<p>Keep up to date with the latest news from ScienceDaily via social networks:</p>
+<p>Tell us what you think of ScienceDaily -- we welcome both positive and negative comments. Have any problems using the site? Questions?</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://www.sitepoint.com/webhooks-best-practices-before-you-ship/?utm_source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.sciencedaily.com/releases/2026/10/261011211615.htm" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

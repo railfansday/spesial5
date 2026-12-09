@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>If you use Tokio, you should override the default allocator</title>
+    <title>The model that didn&#x27;t exist, so you made it yourself</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9938.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,225 +15,60 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>If you use Tokio, you should override the default allocator</h1>
+        <h1>The model that didn&#x27;t exist, so you made it yourself</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-09</p>
         
         <div class="article-body">
+            <img src="https://huggingface.co/blog/assets/building-with-ml-intern/thumbnail.png" alt="The model that didn&#x27;t exist, so you made it yourself" style="max-width:100%; height:auto; border-radius:8px;">
             
-            
-            
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://huggingface.co/blog/assets/building-with-ml-intern/thumbnail.png" alt="The model that didn't exist, so you made it yourself" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>This is a guest post from Matthew Pope. I spend a lot of time telling folks to not use the default allocator, this post captures a lot of the "why."  — Russell</p>
-<p>AI was used to assist with organizing and editing this post, and was
-especially helpful at criticizing me whenever I contradicted myself.</p>
-<p>Adding a glossary for folks not familiar with the Rust ecosystem — Russell</p>
-<p>My team is building a multi-threaded Rust service on Tokio. Our serialization
-and deserialization were many times slower in production than in any benchmark I
-could run locally, and it was jeopardizing the entire project,1
-but it turned out that the serialization library was only a minor part of the
-problem. Once we figured out that we were seeing symptoms of contention for the
-global allocator, one of the most impactful fixes ended up being very simple.</p>
-<p>With a two-line change to replace the system allocator (glibc's malloc, since
-we run on Linux) with tikv-jemallocator, we were able to
-cut serialization and deserialization time by more than half at the median and
-by about 40% at p99.</p>
-<p>Hourly server-side latency percentiles for the identity operation, which is almost entirely serialization and deserialization. Switching the global allocator to jemalloc cut latency by more than half at the median and by about 40% at p99, and it stayed there.</p>
-<p>If you have a concurrent Rust application and allocator frames are noticeable in
-your flame graph, one of the first steps you should consider is changing the
-global allocator. Though it was not the only fix we
-needed, it was a simple change with a high payoff.</p>
-<p>This problem is not caused by Tokio, nor is it unique to Tokio. It can happen
-whenever many heap allocations are passed or shared between threads, whether
-you use Tokio, Rayon, std::thread, or anything else that runs work on
-multiple threads. Tokio happens to make it easy to do without even trying.</p>
-<p>We're building a service in Rust that runs pluggable business logic against
-structured data, at high request rates and with tight latency targets. Clients
-send requests to it as Amazon Ion, which we chose for its rich types,
-self-describing nature, and efficient binary format. Every request takes the
-same path through the service. A Tokio worker reads the HTTP payload,
-deserializes it into our domain model using ion-rs, and dispatches the
-work to a separate worker pool (the business logic can't share threads with the
-async runtime). The worker pool runs the business logic and hands back a
-response, which a Tokio worker serializes and sends back to the client.</p>
-<p>We knew that ion-rs was not as fast as the more mature ion-java. On
-single-threaded tests, ion-rs 1.0.1 read our payloads at a little less than
-half the throughput of ion-java. However, it came as a surprise when some of
-our initial CPU profiles suggested that more than 40% of the total CPU work done
-in production was related to serialization and deserialization, so we started to
-dig deeper.</p>
-<p>To measure Ion (de)serialization in isolation, we added an identity operation to
-the service. It deserializes an Ion request (ranging 40–400 kB in this case)
-into our domain model, performs trivial business logic (i.e., the identity
-function), and serializes it straight back. Nothing significant happens in the
-request, so changes to Ion (de)serialization show up directly in latency (and we
-have specific metrics for it too), and we can profile it under real load. We
-also have a traffic file that we captured from real-world traffic so that we
-know we have representative data. (The identity operation is also the worst case
-for Ion (de)serialization. More on that later.)</p>
-<p>The identity operation confirmed the problem. Our server-side p50 latency was
-more than 9× the client-side p50 latency of the equivalent identity operation on
-the Java system the service is replacing. Comparing our server-side latency to
-their client-side latency understates the gap, so the real number is
-worse.2 However, a parser that is ~2.3× slower doesn't
-explain a 9× gap, and local benchmarks only confounded the problem. When I
-benchmarked the same payloads single-threaded on a development server with an
-older CPU (Graviton2 rather than the Graviton4 we run in production, but the
-same vCPU count and memory), the results were still much faster than in
-production.</p>
-<p>It is hard to compare a benchmark with production using elapsed time alone. Real
-payloads vary in size and shape, so they don't all do the same amount of work.
-To get a slightly more stable point of comparison, I divided the request size by
-the deserialization time to get a throughput in MB/s.3</p>
-<p>The same deserialization code was more than twice as fast on real traffic as on
-the identity operation. In other words, deserialization got cheaper in
-absolute terms when the requests also had real work to do. This suggested that
-the parser was not the (primary) bottleneck, and I began to suspect that some
-resource had contention that was specific to the Ion (de)serialization portion
-of the code. At first, I suspected thread oversubscription, with threads waiting
-for a free CPU core.</p>
-<p>We run dial9 (introduced here) on some of our production
-servers. Having it enabled meant that we didn't have to guess what was going on
-because we had profiles of the service under real load. (dial9 also had
-corresponding Tokio stats and CPU usage for the same time frame.) The first
-thing we were able to rule out was scheduling delay for Tokio tasks. CPU
-utilization was also too low for threads to be waiting on a free core, so the
-slowness had to be the result of waiting rather than computing. Surprisingly, it
-was a CPU flame graph that gave the first concrete evidence of the problem.</p>
-<p>An early CPU flame graph of the identity operation, with service-specific names replaced by placeholders. The preview shows the bottom of the graph; open it for the full, interactive version, where you can zoom in and search for frames.</p>
-<p>Most of the samples under ion_rs frames weren't parsing Ion at all. In an
-early profile,4 ~63% of samples had a clone or drop frame
-on the stack, and ~60% had malloc, free, or realloc on the stack. Only
-~22% were in the reader itself. (These categories overlap, because the allocator
-is called from inside the clones and drops.) Seeing drop_in_place, malloc,
-and free this prominently in a profile is always a red flag.</p>
-<p>You can check this yourself on this flame graph or on your own application's
-profile by finding the inclusive time5 for
-^(malloc|free|realloc|calloc)$6.</p>
-<p>It is worth noting that those frames sit under ion_rs because of the design of
-ion_rs::Element, which makes at least one allocation per node in the tree.
-Charging that cost to ion_rs is fair, even though the parser isn't where the
-time goes.</p>
-<p>I suspected allocator contention (not just excessive memory use), but I didn't
-yet know how to prove it or have a complete explanation for how it would be
-happening. I was discussing the problem with a colleague and shared some of our
-dial9 data, and he pointed out that the time spent in malloc on a CPU profile
-understates the wall-clock cost. If a thread sleeps on a contended allocator
-lock, it's de-scheduled, and a CPU flame graph will not report that time.</p>
-<p>Many years ago, I had a computer science class where I had to build a simplified
-memory allocator. Real-world systems are much more sophisticated, and as I was
-trying to understand the observed behavior, I learned a lot about low-level
-system architecture and memory management. What follows is my current
-understanding of what was happening.</p>
-<p>Modern allocators typically use thread-local caches (and often a thread-local
-arena) so that they don't have to acquire a global lock for every malloc and
-free. Allocating and freeing on the same thread is fast because it rarely
-touches anything shared, but when you start freeing memory on a different
-thread, it gets more expensive. The allocator has to return the memory to the
-cache or arena that owns it, which requires synchronizing with the owning
-thread, either through a lock or through atomic operations on a shared list.</p>
-<p>Sharing between threads also affects the L1 and L2 caches, which are usually
-private to each core.7 When one thread builds a tree of small
-nodes and another thread frees them, the cache lines holding those nodes have to
-move from one core to another, which typically takes tens of nanoseconds per
-line.8 A small allocation can share its cache line with
-other small allocations, and if neighboring allocations are being used by
-different threads, you can also get false sharing, where two
-cores repeatedly invalidate a cache line even though they aren't logically
-sharing any data.</p>
-<p>You don't have to intentionally pass values between threads for all of this to
-happen because Tokio's work-stealing scheduler moves tasks between worker
-threads, and values that are handed from one task (or worker pool) to another
-get dropped wherever the last reference happens to end up.</p>
-<p>The cross-thread allocation and freeing costs are why the identity operation was
-the worst case for Ion (de)serialization, and why deserialization ran faster on
-real traffic (see the table above). With real traffic, the business logic
-spreads out the allocation-heavy work, whereas the identity operation is nothing
-but allocation-heavy work.</p>
-<p>I ran a three-way comparison between mimalloc, jemalloc, and the default
-allocator (glibc). Because our existing benchmarks could not reproduce the
-problems we were seeing in production, I created a synthetic workload to more
-accurately reflect the behavior of our production code. It deserialized into the
-domain model in one thread, passed the value to another thread, and then dropped
-it there. I measured the number of requests per second with a fixed payload
-size, varying the thread topology and the allocator. (The configurations use
-different numbers of threads, so compare allocators within a row rather than
-across rows.)</p>
-<p>When the work stays on one thread, the three allocators are roughly comparable.
-(Although 15–20% slower might be reason enough to stop using glibc.) As soon
-as values are freed on a different thread, glibc is roughly 2.5× slower than
-either of the others.</p>
-<p>Why is glibc so much worse than the others? My best explanation is that
-glibc's thread-local cache (tcache) is small (7 entries per size class by
-default), so steady, cross-thread traffic overflows the tcache on the freeing
-thread and completely drains the tcache on the allocating thread, so on both
-sides it falls through to the arena that owns the memory, and the allocating and
-freeing threads end up contending for that arena's lock. While holding that
-lock, glibc also takes time to consolidate adjacent free chunks. glibc can
-push small chunks to a "fastbin" with an atomic operation, but still needs to
-consolidate them later in malloc_consolidate (which accounted for ~8% of CPU
-time in our profile). At the time, many of our allocations were too large for
-fastbins. In ion-rs 1.0.1, an ion_rs::Element alone was 128 bytes, and our
-domain model carried Elements.</p>
-<p>jemalloc and mimalloc serve small allocations from slabs of fixed-size
-slots, so there's nothing to coalesce.</p>
-<p>The choice of jemalloc over mimalloc was arbitrary. Both represented a
-significant improvement over the current state, and at the time we were just
-looking for improvement rather than perfection. If switching allocators isn't an
-option, raising glibc's tcache size with
-GLIBC_TUNABLES=glibc.malloc.tcache_count=... might be worth an experiment. We
-didn't try it.</p>
-<p>Switching the allocator doesn't fix all of the problems you might see in that
-flame graph. Other fixes include eliminating the intermediate ion_rs::Element
-between the serialized Ion and our domain model, deserializing request payloads
-into a request-scoped arena, moving some of the deserialization work onto the
-worker threads, and contributing performance improvements directly to ion-rs
-(for example, v1.1.0). Some of that work is still ongoing, and
-to discuss it all in detail would be too large for one blog post.</p>
-<p>I wasn't setting out to write a blog post when this occurred. I was just
-trying to address a latency problem that was so bad it was making the
-project look infeasible, so I was favoring speed and directional accuracy
-over scientific rigor and precision. You'll see this show up in this blog
-post as approximations, inconsistent hardware, and source data for some
-claims that is missing because the source data was deleted by log retention
-policies. ↩</p>
-<p>You probably noticed that we tracked the server-side latency rather than the
-client-side latency, even though our goal is ultimately defined in terms of
-client-side latency. The service's network configuration changed several
-times during development, so client-side numbers weren't comparable over
-time. Also, we report p50 latency because it's easy to compare with local
-benchmarks (Criterion reports medians). TM99 gave similar
-results. ↩</p>
-<p>Different shapes do actually require different amounts of work, so using
-throughput is still not a completely fair comparison, but it can still be
-helpful as long as you're aware of the limitations. ↩</p>
-<p>Although we started using dial9 around this time, the flame graph I am
-sharing was not generated by dial9. I lost the dial9 flame graph from that
-time to an ever-so-punctual S3 lifecycle policy. ↩</p>
-<p>In a flame graph generated by inferno, press Ctrl+F (or click
-"Search") and enter the pattern. The "Matched" percentage is the share of
-samples with a matching frame anywhere on the stack, with nested matches
-counted once. inferno omits frames narrower than its --minwidth setting,
-so generate the flame graph with --minwidth 0 if you want a complete
-count. ↩</p>
-<p>Note that the symbol names vary by platform and glibc version. On the
-server where this profile data was collected, perf resolved free to the
-versioned alias cfree@GLIBC_2.17. (The suffix is a symbol version, not the
-installed glibc, which was 2.26. You must include that alias if you want
-to replicate my figures for that flame graph.) If you have the wrong names,
-you will end up under-counting, so be sure to check the names in your own
-profile data before trusting any suspiciously small number. ↩</p>
-<p>When a core needs a cache line that currently belongs to another core's
-cache, it has to wait for that line to arrive. This kind of cache miss is
-called a coherence miss. A stalled access keeps the thread scheduled, so
-while our flame graph doesn't have a "stalled_load" frame, it can hint at
-the stall as extra samples in the function where the stall occurs. This is
-probably why malloc, free, and drop_in_place were so prominent in our
-profiler data. ↩</p>
-<p>The nviennot/core-to-core-latency repo on GitHub has
-a tool for measuring core-to-core latency and published measurements for
-many architectures. ↩</p>
+                <p>Last week, I wanted a small version of the prompt rewriter that ships with Qwen-Image 2.1. The official one is a 9B model that needs about 20 GB of memory and thinks for thousands of tokens before writing a single paragraph. On the Hub, I found only compressed copies of that same 9B model. So I described what I wanted to ML Intern, and the next day I had a 0.8B version that runs on a CPU. It returns valid output 99.7% of the time and uses about a quarter of the teacher's tokens. The compute for the whole project, including having the 9B model label 8,797 example requests, came to USD 16.</p>
+<p>Over the course of the next few days, I made five more models the same way. Each one started as a message in HuggingChat with ML-intern switched on, and each one ended as a public model on the Hub with its evaluation in the model card. ML-intern plans the work, asks me for a budget before it spends anything, runs a small test before the real job, then trains, evaluates and publishes on Hugging Face hardware.</p>
+<p>The first message is where I spend my effort. My first prompt, for the citrus model shared below, was about 450 words. By my 6th project it was closer to 2,000, because each project taught me something I wanted in the next one. All seven prompts are on GitHub at yvrjsharma/ml-intern-prompts, exactly as I wrote them.</p>
+<p>A prompt starts with the idea in one line and why I want it. Then it names the exact pieces: the dataset, the base model, the training script. Anything I have already checked goes under a heading that literally says "Verified facts, do not re-derive", so the agent spends its budget on the work instead of rediscovering what I know. For the camera-angle LoRA that section listed which trainer had just added transparent-image support, and which open GitHub issues made the fallback trainer risky.</p>
+<p>Two lines in the prompt are critical. The first asks for a baseline before any training. For example, the citrus prompt says: "Also report the base model's zero-shot score on the same metric before training so we can see the gain." Without it you get a trained model and no idea whether it is better than what you started with. The second is a smoke test with a check attached. For the image LoRAs I asked for 50 training steps, then a check that the saved weights had actually changed, before paying for the full run.</p>
+<p>At the end of the prompt, I lay out the expected deliverables and limit the cost. I define what belongs in the model card and include a instruction like: "Cap total spend at USD 12 and ask me before exceeding it." Because ML-intern begins every task with zero dollar budget and needs permission before executing paid jobs, this spending limit stays strictly enforced. When you leave out a budget, the agent suggests a couple of paths depending on project size and asks which one you prefer.</p>
+<p>You don't necessarily need all of that on your first attempt. For example, I didn't have the verified-facts section in my citrus brief and ML Intern still produced a model that more than tripled the accuracy of the Qwen3.5-2B model. Let me walk you through 6 things I built with Ml-Intern in just a couple of days.</p>
+<p>A general vision model can describe a yellowing citrus leaf. However, telling you whether it is a mite problem or a magnesium deficiency, and the bio and non-bio remedies to treat the plant is very hard. Using Claude, I put together a training dataset merged from three sources hosted by the Project-AgML organization on the Hub. The resulting citrus-disease-vlm-instruct is a dataset containing 3,017 annotated images across 21 distinct pests, illnesses, nutritional gaps, and treatment approaches. ML-intern handled the fine-tuning of Qwen3.5-2B using these examples, making sure to benchmark the foundation model beforehand.</p>
+<p>On the 335 test photos, the base model named the right problem 14.9% of the time. After two epochs on one A10G, the fine-tuned model got 52.8%. Compute cost, about USD 1.90.</p>
+<p>Check out: Model · Dataset · Citrus Doctor App</p>
+<p>Image models know plenty of characters. Huggy, drawn in the flat style of the Hugging Face brand assets, was not one of them. I asked ML-Intern for a LoRA on FLUX.2 klein base 4B, trained on 84 captioned drawings from Chunte/huggy_for_training dataset.</p>
+<p>The agent saved a checkpoint every 100 steps and drew the same set of prompts with each one, which made choosing easy. Step 200 was the first where Huggy was fully on-model. From step 500 on, Huggy's style started bleeding into prompts that had nothing to do with Huggy! The trained LoRA also works on the distilled klein model at 4 steps. Compute cost, about USD 7.60.</p>
+<p>Check out: Model · Dataset · Huggy Generator App</p>
+<p>ML-intern rendered 1,030 scanned household objects from Google Scanned Objects at 24 angles each, 24,722 transparent images, on a CPU job that cost a few cents. It later finalised 461 objects for training and 40 held out for testing, and 1,844 before-and-after training pairs spread evenly over 23 camera instructions.</p>
+<p>Training ran 2,000 steps in about 90 minutes on one A100 (~USD 3.75). The whole project took about half a day and 48 jobs, counting the ones that failed on missing packages or wrong paths and had to be resubmitted by ML-Intern. Total compute cost, about USD 16.</p>
+<p>Check out: Model · Dataset · Viewpoint Orbit App</p>
+<p>No dataset existed for this, so my prompt described how to make one. Start from a real photo in Open Images, remove one object with the LaMa inpainting model, and draw a scribble where the object used to be. The untouched photo is the target. ML-intern wrote and tested the pair-building scripts in a CPU sandbox, then ran them as GPU jobs, recording the author and license of every source photo along the way. It built 6,042 training pairs and a 160-pair test set, where 40 of the test pairs come from 23 object classes kept out of training entirely.</p>
+<p>Before training, it measured the base model on its own and with the Viggle turbo LoRA, and checked that running edits in batches produced identical images, which made the evaluation cheaper. Training ran 2,000 steps in 1 hour 38 minutes on one A100 (~USD 4), and a comparison of the saved checkpoints on 48 test pairs picked step 500.</p>
+<p>Paired with the Viggle turbo LoRA at 6 steps the LoRA performed really well. 67.5% of objects detected where they were drawn, at 4.7 seconds per edit. Objects from the 23 unseen classes landed as reliably as the rest (65.0% versus 64.2%). The project took a little over a day and 59 jobs. Total compute cost, about USD 24.</p>
+<p>Check out: Model · Dataset · Doodle-in App</p>
+<p>Training the 0.8B and 2B students took 12 and 18 minutes on an A10G (USD 0.75 for both). The 0.8B also ships as an 812 MB GGUF file for running on a CPU. The project took about 11 hours and 24 jobs. Total compute cost, about USD 16.</p>
+<p>Check out: Pocket rewriter 0.8B Student · 2B Student · Dataset · Pocket Studio App · Compare the teacher-student in Rewriter Arena</p>
+<p>It took two runs. The first cached 155,000 training images as latents, baked the guidance into the model, then cut the step count in stages from 16 to 8 to 4, all on A100s. The 4-step student beat the teacher run at the same 4 steps on GenEval and FID, after that ML-intern exported it to ONNX for the browser. This run took about 13 hours and USD 22.</p>
+<p>I did a second training run by asking ML-Intern to improve the 4-step student a bit more. It then made 24,000 more image pairs with the teacher at 16 steps and fine-tuned the 4-step student against them for about an hour. GenEval went from 0.509 to 0.536, against the teacher's 0.563 at 50 steps, with just 4 steps (one-fourth the compute). ML-intern re-exported the browser version. The second run took about 8 hours. Total compute cost across both runs, about USD 37.</p>
+<p>Check out: Agate 4-step model · Dataset · Run Agate in your browser · Agate 4-step LIVE</p>
+<p>These are the GPU and CPU job charges reported for each session.</p>
+<p>ML-intern is in HuggingChat. Switch on ML-intern mode and paste a prompt. If you want a starting point, my example prompts are free to copy. Start from a model you wish existed and a dataset you have, or one you can describe. Give it a small budget, ask for a baseline and a smoke test, and read what comes back before you raise the cap.</p>
+<p>If you make something with it, share it on X and tag @Gradio and @HuggingFace. We would love to see the models you make that nobody else would think to build for you.</p>
+<p>Scribble an outline on a photo, name it, it appears</p>
+<p>Small distilled prompt rewriter plus Qwen-Image 2.1</p>
+<p>9B vs 0.8B vs 2B prompt rewriters, rendered side by side</p>
+<p>Rotate the camera around a transparent object</p>
+<p>A new image on every keystroke, 4-step Agate on GPU</p>
+<p>4-step Agate text-to-image in your browser, live as you type</p>
+<p>Diagnose citrus diseases, pests and deficiencies</p>
+<p>Draw new Huggy mascots in the Hugging Face brand style</p>
+<p>Scribble an outline on a photo, name it, it appears</p>
+<p>Small distilled prompt rewriter plus Qwen-Image 2.1</p>
+<p>9B vs 0.8B vs 2B prompt rewriters, rendered side by side</p>
+<p>Rotate the camera around a transparent object</p>
+<p>A new image on every keystroke, 4-step Agate on GPU</p>
+<p>4-step Agate text-to-image in your browser, live as you type</p>
+<p>Diagnose citrus diseases, pests and deficiencies</p>
+<p>Draw new Huggy mascots in the Hugging Face brand style</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://dial9-rs.github.io/blog/allocator-contention-in-a-tokio-service/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://huggingface.co/blog/building-with-ml-intern" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
