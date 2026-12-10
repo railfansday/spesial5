@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Reddit Is Now Using Age Prediction Globally</title>
+    <title>Solving the k8s-1m Problem</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9944.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,25 +15,103 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Reddit Is Now Using Age Prediction Globally</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-09</p>
+        <h1>Solving the k8s-1m Problem</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-10</p>
         
         <div class="article-body">
             
             
             
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Reddit is rolling out age estimation globally to identify users under 18 and automatically restrict their access to mature content, public profiles and certain chat features. If you're incorrectly flagged as a minor, you'll be able to verify your age through Apple or Google's app stores where available or submit a government ID or selfie to third-party verification provider Persona. The Verge reports: Reddit is expanding restrictions on its platform for users it estimates are between 13 and 17 years old that block access to mature content, disable public profiles and followers, disable the option to turn off Safe Search, and restrict chat capabilities, among other things. The predictions are based on signals like how old an account is and the email address tied to it, as well as a user's posts, comments, and subscriptions. The restrictions already applied to users who self-reported being under 18.
- 
-Reddit said in its blog post that "The vast majority of Reddit users are adults who will not see any impact to their experience" with requests for age verification. Reddit has already rolled out age estimation in places like the EU, the UK, Australia, and Brazil, and now it's rolling out to the US and "most other countries," spokesperson Sara Autio tells The Verge.<p><div class="share_submission">
-<a class="slashpop" href="http://twitter.com/home?status=Reddit+Is+Now+Using+Age+Prediction+Globally%3A+https%3A%2F%2Ftech.slashdot.org%2Fstory%2F26%2F12%2F08%2F2140210%2F%3Futm_source%3Dtwitter%26utm_medium%3Dtwitter"><img src="https://a.fsdn.com/sd/twitter_icon_large.png" /></a>
-<a class="slashpop" href="http://www.facebook.com/sharer.php?u=https%3A%2F%2Ftech.slashdot.org%2Fstory%2F26%2F12%2F08%2F2140210%2Freddit-is-now-using-age-prediction-globally%3Futm_source%3Dslashdot%26utm_medium%3Dfacebook"><img src="https://a.fsdn.com/sd/facebook_icon_large.png" /></a>
-
-
-
-</div></p><p><a href="https://tech.slashdot.org/story/26/12/08/2140210/reddit-is-now-using-age-prediction-globally?utm_source=rss1.0moreanon&amp;utm_medium=feed">Read more of this story</a> at Slashdot.</p></p>
+                <p>Through most of my career, I worked with high performance schedulers.
+PBS, Torque, Slurm, and then Mesos before Kubernetes took over the world.</p>
+<p>I remember the first time I evaluated Kubernetes for replacing Mesos, and I was struck by the absurdly low 60 pods per second launch performance.</p>
+<p>I thought for sure nobody could possibly be using this for anything serious.</p>
+<p>I learned that was sort of true.
+Nobody was using it for high performance batch scheduling, for sure.
+But for web apps that was fine (service), and anything that wasn’t batch-centric (run to completion).</p>
+<p>That’s okay.
+High performance scheduling wasn’t a key design decision in Kubernetes’ model.</p>
+<p>And for sure, premature optimization is the root of all evil, right?</p>
+<p>Kubernetes was never designed to replace high performance computing batch schedulers.
+HPC batch schedulers are just a completely different breed, with different concerns.</p>
+<p>I already knew why Kubernetes is slow for high performance scheduling.
+Just take a look at its architecture.</p>
+<p>Kubernetes isn’t really a scheduler as much as a generic API in front of etcd, a generic CRUD object store for any kind of object.</p>
+<p>It just happens to be able to run pods as a side effect (/s).</p>
+<p>I wondered if I could “just” rewrite the Kubernetes “microservices” to make it a high performance scheduler monolith.</p>
+<p>But also, could I still retain the flexibility of being able to handle arbitrary objects through an API server?
+(making it compatible with all existing k8s yaml)</p>
+<p>In Karavel, what used to be etcd, the scheduler, the kubelet-facing API and the node lifecycle controller are collapsed into a single Rust process.</p>
+<p>The API server itself stays a stock process on the same machine.
+It talks over a local Unix socket that speaks the etcd protocol.</p>
+<p>Even though I’m not using etcd, there is still a raft-based replication protocol between control nodes for HA.</p>
+<p>In Karavel, because the pod is a first-class object, kubelets and the scheduler are on the fast path.</p>
+<p>They don’t talk through the Kubernetes API server.</p>
+<p>They talk to the control nodes through a thin gateway.
+A stock, unmodified kubelet speaks to karavel-gateway, which serves the kubelet-facing API straight from memory.</p>
+<p>The control nodes are built with high performance in mind.</p>
+<p>There’s one large arena of memory storing all of the objects (pods included) in their native protobuf format.</p>
+<p>Here are the major departures from what a “normal” etcd storage backend would do:</p>
+<p>Fast-path kinds are Pod, Node and Lease.
+Everything else, including CRDs, is opaque bytes in the store.</p>
+<p>If you’ve read Google’s “Borg, Omega, and Kubernetes” paper, this might feel like a step backwards.1</p>
+<p>The lesson it is most insistent about is “don’t expose raw state.”
+Borg was a monolith that knew the semantics of every operation.
+Omega made the store passive and pushed all the logic out into its clients.
+Kubernetes picked the middle ground: a general-purpose API server in front of the store, enforcing validation, versioning and policy.</p>
+<p>I kept that middle ground.
+The stock kube-apiserver is still the front door.
+etcd was never the client-facing API anyway.
+Swapping etcd for a Rust arena is still a private API.</p>
+<p>Where Karavel does look like the old world is the fast path (pods).
+The store, the scheduler and the node lifecycle collapse back into one monolithic process.
+kubelets and the scheduler read state directly instead of going through the API server.
+Isn’t that…. bad???</p>
+<p>Bad for who?
+Because it is great for performance!
+The leak is scoped to three kinds: Pod, Node and Lease.
+Everything else is bytes in the store behind the API server like normal.</p>
+<p>To me, the more interesting architecture question is: what is the relationship to the backing store?</p>
+<p>Kubernetes put a general-purpose API in front of a general-purpose store (etcd).
+Karavel keeps the general-purpose API and puts a special-purpose store behind it for the three kinds on the hot path (pods).</p>
+<p>If you can stomach this, then you can get insane scaling and performance!</p>
+<p>Thanks to Kubernetes’ exhaustive test suite and benchmark suite, I can confidently tell you that Karavel is compatible with (almost) everything else Kubernetes!</p>
+<p>Remember, it’s running stock kubelet on the node.
+All extra controllers talk to the stock Kubernetes API server, exactly as they do on any cluster.</p>
+<p>The front door (the thing kubectl and every controller talk to) is the stock, unmodified kube-apiserver binary.
+The Rust core impersonates etcd over a local Unix socket, so the API server stores into Karavel through the normal etcd v3 API.
+I’m not the first person to use this trick.2</p>
+<p>In a sense, it is “easy” to be compatible with normal k8s because of all the standard interfaces.</p>
+<p>At the same time, it is “easy” to outperform normal k8s by centralizing logic and building for speed.</p>
+<p>I couldn’t convince GCP to up my quota on a new account.</p>
+<p>The largest run was 100,000 nodes and 100,000 pods, on a single 32-vCPU machine, with a fleet of kwok fake nodes on two other servers.</p>
+<p>Here is Karavel against stock Kubernetes v1.37.1 on that same machine, and bchess’s super sharded k8s-1m attempt:</p>
+<p>The k8s-1m bars are bchess’s original run.
+It reached about the same pod throughput as Karavel, but its control plane was an insane 9,646 cores!
+(five apiservers, 289 scheduler replicas, and an etcd box)</p>
+<p>I’ll keep trying to get my quota up’d to run it on at least 1 million kwok nodes.</p>
+<p>This is a personal project, so I will never have the cash to burn it on 1 million real nodes.</p>
+<p>Let me know if you have access to 1 million servers to try!</p>
+<p>You might think that I’m going to say you can either pick the battle-hardened slow normal k8s distribution, or you can pick my fast vibe-coded super slop.</p>
+<p>But I won’t.
+The point of Karavel was never to convince you to run it in production tomorrow.</p>
+<p>The biggest tradeoff here for picking a high performance k8s rewrite is losing the ability to sleep at night knowing you are using a battle-tested industry-vetted piece of software.</p>
+<p>The 60 pods per second launch rate from the early k8s days stuck with me.
+I’m glad I could push k8s to a new upper bound of 16k pods per second.</p>
+<p>When I read bchess’s original k8s-1m attempt, I was also a little sad, imagining all of the wasted CPU cores dedicated to just shipping protobufs around and the 289 copies of kube-scheduler.</p>
+<p>Surely there must be a better way.
+That better way is to consolidate the microservices back to a monolith, like the good old days!</p>
+<p>We already have multiple different Kubernetes distributions and implementations, like k3s, k0s, MicroK8s, Talos, and OpenShift, not to mention the hidden control planes behind EKS, GKE, and AKS.</p>
+<p>Some of them already swap the core out: k3s runs the API server on kine instead of etcd.</p>
+<p>Maybe someday there will be a hyperscale distribution of k8s that runs Karavel or something like it?</p>
+<p>“Borg, Omega, and Kubernetes”, Burns, Grant, Oppenheimer, Brewer and Wilkes, ACM Queue 14(1), 2016. ↩︎</p>
+<p>kine, from k3s, does the same thing to run the API server on SQLite, Postgres or MySQL instead of etcd. ↩︎</p>
+<p>For the longest time I’ve thought that we were doing container images “wrong”. …</p>
+<p>I don’t normally write blog posts that regurgitate information from normal documentation, but …</p>
+<p>I want to share a capability that we have at $WORK that is not industry standard, but I think is …</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://tech.slashdot.org/story/26/12/08/2140210/reddit-is-now-using-age-prediction-globally?utm_source=rss1.0mainlinkanon&utm_medium=feed" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://kyle.cascade.family/posts/solving-the-k8s-1m-problem/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
