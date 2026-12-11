@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>My Monitoring Tool Said &quot;0 Events&quot; 6 Times in a Row. It Was Lying Every Time.</title>
+    <title>How homebuyers are taking the sting out of high mortgage rates</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_10443.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,52 +15,61 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>My Monitoring Tool Said &quot;0 Events&quot; 6 Times in a Row. It Was Lying Every Time.</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-10</p>
+        <h1>How homebuyers are taking the sting out of high mortgage rates</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-11</p>
         
         <div class="article-body">
-            <img src="https://uploads.sitepoint.com/wp-content/uploads/medium_sitepoint_cover2_99633f6e77.png" alt="My Monitoring Tool Said &quot;0 Events&quot; 6 Times in a Row. It Was Lying Every Time." style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://uploads.sitepoint.com/wp-content/uploads/medium_sitepoint_cover2_99633f6e77.png" alt="My Monitoring Tool Said "0 Events" 6 Times in a Row. It Was Lying Every Time." style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            
+            
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Stay up to date with AI tools, model releases, and developer workflows that matter.</p>
-<p>In an earlier piece, I wrote about building an open-source tool that automates SOC 2 evidence collection from AWS and GitHub for small teams who can't afford Vanta or Drata. That version had two collectors, a dashboard, and real validated results, including a genuine bug in the GitHub collector that only showed up when testing against a personal account instead of an org.</p>
-<p>Since then I've added four things: continuous monitoring, AI-assisted remediation guidance, broader compliance-criteria coverage, and a real test suite with CI. This piece is about a second bug I found while building those, one considerably more dangerous than the first, and the design decisions that came out of fixing it.</p>
-<p>Continuous monitoring works by polling AWS CloudTrail for activity relevant to the tool's compliance checks, then triggering a targeted re-check only when something actually happened. I tested it by deleting a test IAM user and watching the dashboard. It should have caught the DeleteUser event on the next poll.</p>
-<p>My first reaction was that it was broken. The useful part wasn't that reaction; it was not stopping there. I checked whether the event had actually occurred, then checked the permissions on the IAM user running the tool. It didn't have CloudTrail:LookupEvents, so every lookup_events call was throwing an AccessDeniedClientError.</p>
-<p>Here's where it got interesting. The code looped through 14 relevant event names, calling lookup_events for each, catching exceptions along the way. After all 14 failed with AccessDenied, found_events was empty, so the function returned events_found: 0. The scheduler saw 0 events, recorded a clean poll, and moved on, exactly the same result as a legitimate quiet period.</p>
-<p>What this means for you: if your monitoring code has a bare except around an external API call, "I checked and found nothing" and "I couldn't check at all" currently look identical to anything downstream. That's worth auditing in your own pipelines even if you've never touched this tool.</p>
-<p>The comment explains the original intent reasonably well: don't let one flaky lookup kill the whole poll. The problem is the same except block swallows a systemic permissions failure exactly the same way it handles a single transient one.</p>
-<p>If every lookup fails, the result now carries an explicit "ERROR" status, and the scheduler writes a visible, red check_history entry instead of a clean one.</p>
-<p>This exists so the exact bug can't silently come back if someone later "simplifies" the error handling.</p>
-<p>The efficient version of this would be event-driven, AWS EventBridge pushes a notification the moment something happens. I didn't build it that way, and it's a constraint, not a preference: a laptop doesn't have a public address. EventBridge, SNS, or any push-based system works by sending an HTTP POST to a URL that has to be reachable from AWS's servers, a public IP or hostname, an open firewall, a valid TLS cert, permanent uptime. localhost:8000 means nothing to AWS.</p>
-<p>Polling flips the direction: the tool reaches out to AWS on a schedule, which works from anywhere with outbound HTTPS. The tradeoff is latency and some wasted calls when nothing happened, but it needs zero infrastructure of its own. For a self-hosted, localhost-first tool, that tradeoff is the right one.</p>
-<p>Once the tool finds a problem, the next question is what to do about it. I didn't want to require an AI API key, but I also didn't want to settle for generic advice when AI could make it specific.</p>
-<p>Tier 1 covers every finding category, IAM MFA, S3 public access, branch protection, with actual click-by-click instructions, not generic advice. Tier 2 is opt-in: the tool sends the specific finding's detail (username, bucket name, repo name) to the model and gets back guidance naming that exact resource.</p>
-<p>The last piece was going back and adding a real automated test suite and CI pipeline after the functionality already worked. Every core module now has pytest unit tests that run without real AWS or GitHub credentials, all external calls are mocked, so any contributor can verify correctness before touching a live account. GitHub Actions runs the full suite on every push.</p>
-<p>For a project whose entire value proposition is "trust this to tell you what's broken," the tool itself being verifiably correct isn't optional.</p>
-<p>The test suite: 26 tests across seven files, covering the diffing logic, both AI providers (mocked), PDF export, and the regression test above. All 26 pass, and CI runs automatically on every push.</p>
-<p>Continuous monitoring, live: after deploying the fix, I deleted a real test IAM user and watched the poll log:</p>
-<p>Six consecutive honest "0 events" polls, followed by one that correctly caught the real DeleteUser action with the exact CloudTrail event name attached. A tool that only ever shows activity would be easy to fake; one that correctly reports "nothing happened" most of the time, then correctly catches the one poll where something did, is harder to dismiss as coincidence.</p>
-<p>AI-tailored remediation, live: run against a real GitHub account with 14 repos, none with branch protection enabled, the tool returned this for one specific finding:</p>
-<p>"To address the finding regarding the 'terraform-provider-aws' repository, you need to enable branch protection for the 'main' branch. This action will help you comply with SOC 2 CC8.1 by ensuring that all changes are reviewed before they are merged into the default branch."</p>
-<p>It named the exact repository and its actual default branch, not a templated response with a variable swapped in.</p>
-<p>No. It's a free starting point for teams that can't afford those tools yet, not a competitor to them.</p>
-<p>No, every AWS and GitHub call is read-only.</p>
-<p>What happens if the tool loses permissions after it's already running?</p>
-<p>With the fix, it surfaces an explicit ERROR status and a visible failure message instead of silently reporting "all clear."</p>
-<p>Why polling instead of real-time webhooks?</p>
-<p>Because a self-hosted tool on a laptop has no publicly reachable address for AWS to call. Polling needs no inbound infrastructure.</p>
-<p>Do I need an OpenAI or Anthropic key to use it?</p>
-<p>No, the free tier covers every finding category with hand-written remediation steps. AI guidance is opt-in.</p>
-<p>Is the test suite real, or just a few happy-path checks?</p>
-<p>26 tests across seven files, all mocked (no live credentials needed to run them), including a dedicated regression test for the exact bug this article describes.</p>
-<p>SOC 2 compliance tooling was built for companies with dedicated security teams and compliance budgets. A five-engineer startup closing its first enterprise deal faces the same audit requirements with none of those resources. This tool is self-hosted, open-source, and talks directly to your own AWS/GitHub accounts, no subscription, no vendor, no data leaving your environment. The whole project is built around one constraint: a two-person team should be able to run it, understand what it's checking, and act on what it finds.</p>
-<p>Since this round of work, I've also added a one-click executive report: a plain-English PDF summary of the account's SOC 2 posture, written for a non-technical stakeholder rather than an engineer, using the same AI key. And compliance coverage now includes a CC6.2 check for stale IAM access keys, unused or un-rotated for 90+ days, with the same free, hand-written remediation steps as every other finding.</p>
-<p>Suman Shashikumar is a Site Reliability Engineer with 10+ years of experience, currently at J.P. Morgan. This project was built entirely independently, outside the scope of his employment. Source: github.com/sumansetty12/SOC2</p>
-<p>Get the freshest news and resources for developers, designers and digital creators in your inbox each week</p>
+                <p><p class="wp-block-paragraph">For <a href="https://www.fastcompany.com/91651172/the-2027-housing-market-will-be-the-most-buyer-friendly-in-13-years-theres-just-one-problem">prospective homebuyers</a>, <a href="https://www.fastcompany.com/91620961/mortgage-10year-interest-rates-home-sales">a mortgage rate above 7%</a> can seem like a show-stopper. But there are ways to get a better rate.<br /><br />The upward march in mortgage rates has pushed the limits of affordability for many looking for a home, helping keep <a href="https://www.fastcompany.com/91644940/housing-market-105-major-markets-to-enter-2027-above-this-key-inventory-threshold">the U.S. housing market</a> in a deep sales slump.<br /><br />The average rate on a 30-year mortgage <a href="https://www.fastcompany.com/91616987/mortgage-interest-rate-30year">has remained above 7%</a> since late September after climbing from a low of just under 6% in February. The odds of lower rates next year seem low, with several housing economists calling for rates to stay around 7%.<br /><br />In response, many home shoppers are taking steps to mitigate the bite from higher rates. Options include an adjustable-rate mortgage, or ARM, which can lower monthly payments in the first few years, and buying down the rate on a mortgage, either temporarily or for the life of the loan.</p>
+
+
+
+<h2 class="wp-block-heading" id="h-an-upward-trend-in-mortgage-rates-that-shows-no-signs-of-meaningfully-easing">An upward trend in mortgage rates that shows no signs of meaningfully easing</h2>
+
+
+
+<p class="wp-block-paragraph">Mortgage rates have been trending higher since late February, when the U.S. war with Iran began and the price of oil surged, driving inflation higher.<br /><br />Back then, the average rate on a 30-year mortgage briefly dipped to 5.98%, its lowest level going back to late 2022. Now, a home shopper financing a $400,000 home loan is paying roughly $325 more a month with the rate north of 7%.<br /><br />The rise in mortgage rates this year has weighed on sales of previously occupied U.S. homes, which <a href="https://www.fastcompany.com/91641326/home-sales-real-estate-economy-mortgages-inflation-housing">fell in November to their slowest pace</a> in more than 16 years. Home sales have been in a slump dating back to 2022, when mortgage rates began to climb from pandemic-era lows.<br /><br />The Federal Reserve&#8217;s latest <a href="https://www.fastcompany.com/91655489/how-trump-pressuring-feds-board-ahead-meeting-interest-rates">interest rate policy announcements</a> point to mortgage rates possibly remaining elevated into next year.<br /><br /><a href="https://www.fastcompany.com/91610595/inflation-goolsbee-federal-reserve-rates">The central bank</a> raised its key interest rate Wednesday for the second time since September and suggested more increases are likely next year in its bid to bring down inflation, which has worsened in recent months.<br /><br />While the Fed doesn&#8217;t set mortgage rates, its decisions to raise or lower its short-term rate are watched closely by bond investors and can ultimately influence rates on home loans — especially when the central bank signals more rate increases ahead.</p>
+
+
+
+<h2 class="wp-block-heading" id="h-tackle-any-credit-score-problems-early">Tackle any credit score problems early</h2>
+
+
+
+<p class="wp-block-paragraph"><a href="https://www.fastcompany.com/91448562/4-tips-to-help-you-maintain-a-healthy-credit-rating">A borrower&#8217;s credit score</a> is the biggest determining factor in getting a better mortgage rate.<br /><br />Generally, the best rates go to borrowers with FICO scores above 740, although a borrower can still qualify for a conventional mortgage with a credit score as low as 700, said Jeff Ostrowski, housing market analyst at Bankrate. A conventional mortgage is not guaranteed by a federal government agency, such as the Federal Housing Administration.<br /><br />Borrowers with a score as low as 500 can get approved for <a href="https://www.fastcompany.com/91651673/this-new-housing-proposal-could-eventually-change-how-millions-of-americans-buy-their-first-home">an FHA-backed loan</a>, though higher down payments are required the lower your credit score. Rates on these mortgages are typically lower than rates on conventional home loans, but the homebuyer ends up paying more overall because FHA loans require borrowers to pay a mortgage insurance premium to protect lenders against the risk of default.<br /><br />There are steps prospective homebuyers should take well before they shop for a home to improve their credit score. One, obtain <a href="https://www.fastcompany.com/90681792/how-accurate-is-my-free-credit-score-be-wary-of-apps-like-credit-karma-a-new-report-warns">a free credit report</a> from any of the credit bureaus — Experian, TransUnion and Equifax — and check it for errors that may be weighing down the credit score. Keep in mind that disputing errors can take months.<br /><br />You can also pay down debt over time. This can improve the ratio of how much debt you&#8217;re carrying to how much credit you have available, a major component of one&#8217;s credit score. Also avoid taking on new debt in the months before you set out to buy a home, as new loans or credit cards can ding your credit score temporarily.</p>
+
+
+
+<h2 class="wp-block-heading" id="h-shop-around-for-the-best-mortgage-rate">Shop around for the best mortgage rate</h2>
+
+
+
+<p class="wp-block-paragraph">Most U.S. home shoppers accept the first rate offered by their bank. That can be a costly decision.<br /><br />Consider, some 87% of Americans overpaid on their home loan because they settled for the first rate they were offered, according to research from Bankrate.<br /><br />&#8220;Mortgage rates can vary pretty widely for the same borrower, same credit score, same day, same situation,&#8221; Ostrowski said.<br /><br />Homebuyers should check the rate they qualify for with several types of lenders, such as a big bank, a credit union and independent mortgage brokers. Doing so can provide some reassurance that you&#8217;re getting the best rate available.<br /><br />While some loan origination costs are unavoidable, a lender may have leeway to waive other fees, depending on how badly they want your business, Ostrowski said.</p>
+
+
+
+<h2 class="wp-block-heading" id="h-consider-options-for-lowering-your-initial-rate">Consider options for lowering your initial rate</h2>
+
+
+
+<p class="wp-block-paragraph">Even after you&#8217;ve been quoted a rate on a 30-year fixed-rate mortgage, there are ways to bring that down a bit more, even if only temporarily.<br /><br />The ramp-up in mortgage rates has led to a surge in homebuyers opting to finance their purchase with an adjustable-rate mortgage. Such loans reduce a borrower&#8217;s monthly payment for the first few years of the loan, giving them more financial flexibility.<br /><br />ARMs accounted for 17% of all U.S. home loan volume in October — the highest share going back to 2019, according to Optimal Blue, a mortgage industry software provider.<br /><br />A homebuyer who takes out a typical 5/1 ARM, for example, will have a low, fixed rate for the first five years of the loan. After that, the loan shifts to an adjustable interest rate, which could be higher or lower, until the debt is paid off, or the buyer refinances the loan.</p>
+
+
+
+<h2 class="wp-block-heading" id="h-another-option-mortgage-rate-buydowns">Another option: Mortgage-rate buydowns</h2>
+
+
+
+<p class="wp-block-paragraph">A temporary mortgage rate buydown can make monthly payments in the initial years of homeownership more manageable.<br /><br />Many homebuilders have been offering mortgage rate buydowns of no more than three years to home shoppers the last few years as mortgage rates climbed from pandemic-era lows and affordability became more of a challenge.<br /><br />Last month, 68% of <a href="https://www.fastcompany.com/91643185/buying-a-brand-new-home-could-save-you-258-a-month-heres-why">homebuilders offered sales incentives</a>, which include mortgage rate buydowns, according to a survey by the National Association of Home Builders.<br /><br />It&#8217;s also increasingly common for home shoppers to ask for — and receive — money from individual sellers eager to get a deal done to temporarily buy down the rate on their home loan.<br /><br />Here&#8217;s how it works: Let&#8217;s say a borrower takes out a 30-year mortgage with a 7% fixed rate. With what&#8217;s known as a 3-2-1 rate buydown, that homebuyer&#8217;s interest rate would be 4% in the first year of the loan, 5% in the second and 6% in the third, saving them potentially thousands of dollars along the way.<br /><br />The borrower must still qualify for the full monthly payment before the buydown adjustment, however.<br /><br />Less common are permanent mortgage rate buydowns, which lower a borrower&#8217;s interest rate for the life of the loan.</p>
+
+
+
+<p class="wp-block-paragraph"><em>—Alex Veiga, AP Business Writer</em></p></p>
                 <p style="margin-top: 25px;">
-                    <a href="https://www.sitepoint.com/my-monitoring-tool-said-0-events-6-times-in-a-row-it-was-lying-every-time/?utm_source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.fastcompany.com/91656203/how-homebuyers-taking-sting-out-high-mortgage-rates" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
