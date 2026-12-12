@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>The .tech No Excuses Fund Is Offering Up to $100K in Equity-Free Startup Grants</title>
+    <title>Your Snapshot Is Not a Backup: Practical btrfs send/receive on Linux</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9727.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,22 +15,68 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>The .tech No Excuses Fund Is Offering Up to $100K in Equity-Free Startup Grants</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-11</p>
+        <h1>Your Snapshot Is Not a Backup: Practical btrfs send/receive on Linux</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-12</p>
         
         <div class="article-body">
-            <img src="https://hackernoon.imgix.net/images/ZgvQHCAu7jcN5XqtXnwKd79j9yI3-mn837ua.png" alt="The .tech No Excuses Fund Is Offering Up to $100K in Equity-Free Startup Grants" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fimages.unsplash.com%2Fphoto-1597852074816-d933c7d2b988%3Fauto%3Dformat%26fit%3Dcrop%26w%3D1200%26q%3D80" alt="Your Snapshot Is Not a Backup: Practical btrfs send/receive on Linux" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://hackernoon.imgix.net/images/ZgvQHCAu7jcN5XqtXnwKd79j9yI3-mn837ua.png" alt="The .tech No Excuses Fund Is Offering Up to $100K in Equity-Free Startup Grants" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fimages.unsplash.com%2Fphoto-1597852074816-d933c7d2b988%3Fauto%3Dformat%26fit%3Dcrop%26w%3D1200%26q%3D80" alt="Your Snapshot Is Not a Backup: Practical btrfs send/receive on Linux" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Most first checks come with a claim on your company. In Q3 2026 alone, US startups on Carta raised at least $3.58 billion in pre-seed money across 11,726 SAFEs and convertible notes, according to Carta's State of Pre-Seed: Q3 2026 report. Each of those converts into equity later.</p>
-<p>For a founder with a working product and no round yet, that's the usual price of a first check, when one is available at all. We run a fund built around a different trade: up to $1 million in equity-free grants. Here's what it gives, who it's for, what it asks for, and how you can apply.</p>
-<p>A working build, live on a .tech domain as your product's main public website. Redirects and standalone landing pages don't qualify.</p>
-<p>We want more real companies running on .tech domains. We could have spent this budget on another marketing campaign. We decided that paying builders directly was a better use of the money than another ad. The builders who make one deserve the money more than a media buy does.</p>
-<p>If your build is live, the only thing left is the application. Click here to apply before the doors close on Dec 15.</p>
-<p>#MyStartInTech: Interview With Fulvio Giannetti, CEO of Lybra.Tech</p>
+                <p>A snapshot is a great rollback point. It is a terrible backup.</p>
+<p>The blocks in a btrfs snapshot are shared with the live subvolume. That is the whole trick: snapshots are cheap because they do not copy data. It is also the failure mode. If the disk dies, the live subvolume and every snapshot on it die together. If something writes through the filesystem to the underlying device, the snapshot can be damaged too. The btrfs documentation says it plainly: snapshots do not in themselves make your data any safer.</p>
+<p>What you need is a copy in another failure domain. For btrfs, the native tool for that is btrfs send/receive. It turns a read-only snapshot into a stream of filesystem operations, then replays that stream on another btrfs filesystem. The first transfer is a full copy. Every transfer after that can send only the difference from a snapshot both sides already have.</p>
+<p>This is not rsync with a different accent. rsync walks a directory tree and compares files. btrfs send walks btrfs metadata and emits extent-level operations, including reflinks and holes. It can move a large tree without re-reading unchanged file data. The price is a set of preconditions that are easy to get wrong, and a UUID handshake that decides whether your "incremental" backup is actually incremental.</p>
+<p>Here is how it works, how to lab it safely, and how to run it without discovering the sharp edges at 3 a.m.</p>
+<p>btrfs send takes a read-only snapshot and writes a stream of encoded commands to stdout. The commands describe changes: create a subvolume, write file data, clone an extent, truncate a file, set permissions, set timestamps, set xattrs, rename, unlink. btrfs receive consumes that stream and reconstructs a subvolume.</p>
+<p>The stream is portable. You can write it to a file, pipe it over SSH, or feed it to btrfs receive --dump to inspect it without touching a filesystem.</p>
+<p>Every command in the stream is protected by a CRC32C checksum, with an initial value of 0 and no final inversion. That catches a flipped bit or a damaged command in transit. It does not authenticate the sender. CRC32C is error detection, not cryptography. If the stream crosses an untrusted network, put it inside SSH, WireGuard, or an encrypted archive.</p>
+<p>There are two protocol versions in current btrfs-progs:</p>
+<p>If your source files are compressed on disk, --compressed-data tells send to pass the compressed extents through instead of decompressing them. A receiver with the BTRFS_IOC_ENCODED_WRITE ioctl (Linux 6.0+) can write them directly; an older receiver falls back to decompressing and writing normally. --compressed-data implies protocol 2 if you did not set --proto yourself.</p>
+<p>One warning before the commands: a received subvolume is not a byte-for-byte clone of the source filesystem. The documentation is explicit that inode numbers and subvolume UUIDs can differ. The file contents, directory structure, permissions, ownership, timestamps, and xattrs are replicated, but do not build an application that depends on inode numbers surviving the trip.</p>
+<p>This is the part that makes incremental send/receive work, and the part most scripts get wrong.</p>
+<p>Every btrfs subvolume has a UUID. When btrfs receive finishes a stream, it stores the source snapshot's UUID in a field called Received UUID on the new subvolume. That field is the destination's memory of where the subvolume came from.</p>
+<p>the stream carries the parent snapshot's UUID and transaction ID. On the receiving side, btrfs receive looks for a local subvolume whose Received UUID matches that parent UUID. If it cannot find one, it falls back to searching by the subvolume's own UUID. If both searches fail, you get this exact error:</p>
+<p>The parent is matched by UUID, not by path and not by name. That is why you can rename a received snapshot and still use it as a parent, and why copying a directory with cp -a will never produce a valid parent. cp creates new inodes and new metadata; it does not preserve the btrfs subvolume identity.</p>
+<p>The parent also has to be in the same state on both sides. This is why all snapshots involved in a send must be read-only, and why a read-only mount is not sufficient. The send command needs the subvolume's read-only flag set, not just a mount option. You also cannot flip the flag while a send that uses the snapshot is running.</p>
+<p>If you receive a snapshot and later change it back to read-write, btrfs requires a forced property change and resets the Received UUID. At that point the destination no longer identifies itself as a copy of the source, and the next incremental send will fail or fall back to a full transfer. Do not treat received snapshots as working directories.</p>
+<p>You do not need two machines to see the mechanics. Two loopback images on a disposable VM are enough. Run this as root; it creates and mounts filesystems, so do not paste it into a production shell without reading it.</p>
+<p>At this point /mnt/btrfs-dst/data-2026-12-12T0500Z exists and is read-only. Now change one megabyte and take a second snapshot:</p>
+<p>The first stream is roughly the size of the 128 MiB file plus metadata. The second should be roughly the 1 MiB you changed plus metadata. If the second stream is the same size as the first, the parent was not used, or the changed data was larger than you think.</p>
+<p>You can inspect the stream without writing anything:</p>
+<p>That prints one operation per line, in key=value form, and validates the stream. If you only want to see the metadata difference, send with --no-data:</p>
+<p>The --no-data stream is not usable for a real transfer. It is a diff view: faster, smaller, and useful for debugging why an incremental is bigger than you expected.</p>
+<p>On the destination, Received UUID should equal the source snapshot's UUID. The destination should also be read-only. You can check the flag directly:</p>
+<p>The hard part in production is not btrfs send. It is choosing a parent that actually exists on the destination. If you always pass the previous local snapshot and the previous transfer failed, the receiver has no matching parent and the run dies.</p>
+<p>This script keeps the decision honest. It snapshots first, asks the destination which names it has, picks the newest local snapshot that is also present remotely, and only then sends. If there is no common parent, it falls back to a full send instead of failing.</p>
+<p>Run it from cron with a lock so two runs cannot overlap:</p>
+<p>Prune the destination separately, and dry-run the list first:</p>
+<p>If that list is what you expect, delete it:</p>
+<p>Keep at least one snapshot on the destination that also exists on the source, or the next run will fall back to a full send. That is not data loss; it is just a bad night for your bandwidth budget.</p>
+<p>A zero exit status means the stream was consumed. It does not prove the destination is the snapshot you think it is. Compare the UUIDs:</p>
+<p>The awk patterns are deliberately narrow. UUID: also appears inside Parent UUID: and Received UUID:, so a loose match gives you the wrong field. On the destination, the Received UUID value is the source snapshot's UUID, and that is exactly what the next incremental send will look for.</p>
+<p>Then check the read-only flag on both ends:</p>
+<p>If either prints ro=false, stop. A writable received snapshot is not a valid incremental parent, and someone or something is treating your backup as a working copy.</p>
+<p>The destination does not have the parent, has it under a different UUID, or has a subvolume with the same name but a different history. Names are not enough. Restore or retain the actual parent, or run a full send. If you copied the destination with cp -a, start over with btrfs receive.</p>
+<p>A previous receive failed after creating the destination subvolume, or you reused a name. Inspect it, then delete the partial subvolume with btrfs subvolume delete and receive again. Do not try to receive on top of it.</p>
+<p>3. "previously received subvolume has been changed"</p>
+<p>Someone wrote to the received snapshot. The receive path is not a staging directory. If you must make a received subvolume writable, expect the Received UUID to be reset and the incremental chain to break. The next run should be a full send, not a clever workaround.</p>
+<p>4. The destination is not mounted at the top level</p>
+<p>The receive man page lists this as a failure case: the default subvolume changed, or you did not mount the filesystem at the toplevel subvolume. Mount the btrfs top level (subvolid=5) at the receive root, or use -m to point receive at the right mount. Receiving into an arbitrary subvolume mount is a common way to get confusing path errors.</p>
+<p>A snapshot is a barrier. If /mnt/data/home contains another subvolume, the snapshot gets an empty stub with inode number 2, not the nested subvolume's contents. The empty subvolume is not sent, and receive will not create it. Snapshot and send each subvolume separately, or flatten the layout.</p>
+<p>6. The stream is not encrypted or authenticated</p>
+<p>CRC32C catches corruption, not tampering. Use SSH for transport. Do not feed btrfs receive a stream from an untrusted source: the receive man page warns that a crafted stream can create reflinks to arbitrary files in the destination filesystem. That is a real local disclosure risk, not a theoretical one.</p>
+<p>7. The snapshot is still on the same disk</p>
+<p>This is the big one. A send/receive job that writes to another directory on the same filesystem is not a backup. It is a more complicated snapshot. Put the destination on another device, another machine, or another site. Then restore a file from it before you trust it.</p>
+<p>It is the right tool when both ends are btrfs, you want block-efficient incremental replication, and you can keep read-only snapshots on both sides. It is the wrong tool when:</p>
+<p>Snapshots are for rollback. Send/receive is for replication. A backup is the copy you have actually restored from, on a different failure domain.</p>
+<p>If you remember only three things: keep the parent snapshot on both sides, verify the Received UUID instead of trusting the exit code, and never let the only copy of the snapshot live on the disk you are trying to survive.</p>
+<p>DEV Community — A space to discuss and keep up software development and manage your software career</p>
+<p>Built on Forem — the open source software that powers DEV and other inclusive communities.</p>
+<p>Made with love and Ruby on Rails. DEV Community © 2016 - 2026.</p>
+<p>We're a place where coders share, stay up-to-date and grow their careers.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://hackernoon.com/the-tech-no-excuses-fund-is-offering-up-to-$100k-in-equity-free-startup-grants?source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://dev.to/lyraalishaikh/your-snapshot-is-not-a-backup-practical-btrfs-sendreceive-on-linux-2o82" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
