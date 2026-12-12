@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Easily Build and Share ROCm Kernels with Hugging Face</title>
+    <title>How to Build AI Agents With Python, FastAPI, and Enterprise APIs</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_10470.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,67 +15,78 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Easily Build and Share ROCm Kernels with Hugging Face</h1>
+        <h1>How to Build AI Agents With Python, FastAPI, and Enterprise APIs</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-12</p>
         
         <div class="article-body">
-            <img src="https://huggingface.co/blog/assets/build-rocm-kernels/thumbnail.png" alt="Easily Build and Share ROCm Kernels with Hugging Face" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://uploads.sitepoint.com/wp-content/uploads/medium_How_to_Build_AI_Agents_With_Python_Fast_API_and_Enterprise_AP_Is_006b7ab902.png" alt="How to Build AI Agents With Python, FastAPI, and Enterprise APIs" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://huggingface.co/blog/assets/build-rocm-kernels/thumbnail.png" alt="Easily Build and Share ROCm Kernels with Hugging Face" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://uploads.sitepoint.com/wp-content/uploads/medium_How_to_Build_AI_Agents_With_Python_Fast_API_and_Enterprise_AP_Is_006b7ab902.png" alt="How to Build AI Agents With Python, FastAPI, and Enterprise APIs" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Custom kernels are the backbone of high-performance deep learning, enabling GPU operations tailored precisely to your workload; whether that’s image processing, tensor transformations, or other compute-heavy tasks. But compiling these kernels for the right architectures, wiring all the build flags, and integrating them cleanly into PyTorch extensions can quickly become a mess of CMake/Nix, compiler errors, and ABI issues, which is not fun. Hugging Face’s kernels library makes it easy to build (with kernel-builder) and share these kernels with the kernels-community, with support for multiple GPU and accelerator backends, including CUDA, ROCm, Metal, and XPU. This ensures your kernels are fast, portable, and seamlessly integrated with PyTorch.</p>
-<p>In this guide, we focus exclusively on ROCm-compatible kernels and show how to build, test, and share them using kernels. You’ll learn how to create kernels that run efficiently on AMD GPUs, along with best practices for reproducibility, packaging, and deployment.</p>
-<p>This ROCm-specific walkthrough is a streamlined version of the original kernel-builder guide. If you’re looking for the broader CUDA-focused version, you can find it here: A Guide to Building and Scaling Production-Ready CUDA Kernels.</p>
-<p>We will use the GEMM kernel from RadeonFlow_Kernels as an example. If you want to go straight to the guide, click here.</p>
-<p>This section was written by the RadeonFlow GEMM kernel authors to introduce the kernel.Authors: ColorsWind, Zesen Liu, and Andy</p>
-<p>The RadeonFlow GEMM kernel is a high-performance, FP8 block-wise matrix multiplication implementation optimized for the AMD Instinct MI300X GPU. GEMM (General Matrix Multiplication) is the core building block behind most deep learning workloads: given two matrices A and B, you compute their product C = A × B. Here it’s implemented in FP8, a low-precision floating-point format that trades a bit of accuracy for much higher throughput and lower memory bandwidth. This kernel was developed for the AMD Developer Challenge 2025, it was awarded the 🏆 Grand Prize in June 2025, recognizing its excellence in performance and innovation on AMD hardware.</p>
-<p>The kernel operates on quantized inputs using the e4m3fnuz floating-point format and applies per-block scaling to preserve accuracy during low-precision computation. The e4m3fnuz format is an FP8 variant with 4 exponent bits and 3 mantissa bits, designed to be efficient for neural network workloads. Because FP8 has a much smaller dynamic range than FP16/FP32, we apply per-block scaling factors (a_scale and b_scale) so that each block of values is rescaled into a numerically “comfortable” range before and after computation, which helps preserve accuracy despite the low precision. It takes the following arguments:</p>
-<p>where a and b are the input matrices, a_scale and b_scale are the scaling factors for a and b respectively,
-and c is the output matrix:</p>
-<p>The kernel is precompiled for specific matrix shapes and assumes a transposed memory layout (as required by the competition). To support additional shapes or alternative memory layouts, you must modify the kernel launcher.</p>
-<p>So now that we have a high-performance ROCm kernel, the natural question is: how do we integrate it into a real PyTorch workflow and share it with others? That’s exactly what we’ll cover next, using kernels to structure, build, and publish the ROCm kernel.</p>
-<p>This is a fairly technical guide, but you can still follow it step by step without understanding every detail and everything will work fine. If you’re curious, you can always come back later to dig deeper into the concepts.</p>
-<p>The Hugging Face Kernel Builder expects your files to be organized like this:</p>
-<p>Sometimes your project might depend on other files, like tests or helper scripts, and you can add them without any issues.
-In our case, our project will be structured like this:</p>
-<p>If you look at the original files of the gemm kernel in the RadeonFlow Kernels, they are HIP source files with .cpp  extensions. As a first step, you need to change these extensions to either .h or .hip depending on their content and usage:</p>
-<p>In our example, gemm_kernel.h, gemm_kernel_legacy.h, and transpose_kernel.h are header files, while gemm_launcher.hip is a HIP implementation file. This naming convention helps the kernel-builder (kernels/builder) correctly identify and compile each file type.</p>
-<p>This file orchestrates the entire build. It tells the kernel-builder what to compile and how everything connects.</p>
-<p>This section contains general project configuration settings.</p>
-<p>This section describes the Torch extension configuration. It defines the Python bindings that will expose your kernel to PyTorch.</p>
-<p>Specification of a kernel named "gemm". You can define multiple kernel sections in the same build.toml file if you have multiple kernels.</p>
-<p>To ensure anyone can build your kernel on any machine, we use a flake.nix file. It locks the exact version of the kernel-builder and its dependencies. (You can just copy and paste this example and change the description)</p>
-<p>Now for the GPU code. Inside gemm/gemm_launcher.hip, we define how the GEMM kernel is launched.
-Depending on the configuration, we either call the new optimized gemm/gemm_kernel or fall back to the legacy implementation (gemm/gemm_kernel_legacy).</p>
-<p>This step is key. We’re not just making the function available in Python; we’re turning it into a native PyTorch operator. That means it becomes a first-class part of PyTorch itself, accessible through torch.ops.</p>
-<p>The file torch-ext/torch_binding.cpp handles this registration.</p>
-<p>The torch_binding.h file contains function declarations. For instance, the gemm kernel has the following declaration in torch_binding.h:</p>
-<p>In torch-ext/gemm/ we need an __init__.py file to make this directory a Python package and to expose our custom operator in a user-friendly way.</p>
-<p>The kernel builder uses Nix for building kernels. You can build or run the kernels directly if you have Nix installed on your system. We recommend installing Nix in the following way:</p>
-<p>This generates a flake.lock file that pins the kernel builder and all its transitive dependencies. Commit both flake.nix and flake.lock to your repository to ensure that kernel builds are reproducible.</p>
-<p>Since the kernel builder depends on many packages (e.g., every supported PyTorch version), it is recommended to enable the Hugging Face cache to avoid expensive rebuilds:</p>
-<p>Or run it once without installing cachix permanently:</p>
-<p>A kernel that has a flake.nix file can be built with the build-and-copy command:</p>
-<p>The compiled kernel will then be in the local build/ directory.</p>
-<p>The kernel-builder provides shells for developing kernels. In such a shell, all required dependencies are available, as well as build2cmake for generating project files:</p>
-<p>If you want to test the kernel as a Python package, you can do so. nix develop will automatically create a virtual environment in .venv and activate it:</p>
-<p>Development shells are available for every build configuration. For instance, you can get a Torch 2.7 development shell with ROCm 6.3 using:</p>
-<p>Now that we built our kernel, we can test it and upload it to the Hub.</p>
-<p>One small thing we'll want to do before we share is clean up all of the development artifacts that were generated during the build process to avoid uploading unnecessary files.</p>
-<p>To build the kernel for all supported versions of PyTorch and ROCm, the kernel-builder tool automates the process:</p>
-<p>Note:This process may take a while, as it will build the kernel for all supported versions of PyTorch and ROCm.The output will be in the result directory.</p>
-<p>The last step is to move the results into the expected build directory (this is where the kernels library will look for them).</p>
-<p>Pushing the build artifacts to the Hub will make it straightforward for other developers to use your kernel.  We can use the kernels upload command for this:</p>
-<p>Make sure you are logged in to the Hugging Face Hub using huggingface-cli login.</p>
-<p>Now, in your project directory, connect your project to the new repository and push your code:</p>
-<p>Fantastic! Your kernel is now on the Hugging Face Hub, ready for others to use and fully compliant with the kernels library.</p>
-<p>With the kernels library, you don't "install" the kernel in the traditional sense. You load it directly from its Hub repository, which automatically registers the new operator.</p>
-<p>That's it! Your ROCm kernel is now ready to use from the Hugging Face Hub.</p>
-<p>Building and sharing ROCm kernels with the Hugging Face is now easier than ever. With a clean, reproducible workflow powered by Nix and seamless integration into PyTorch, developers can focus on optimizing performance rather than setup. Once built, your custom kernel can be shared on the Hugging Face Hub; making it instantly accessible to the community and usable across projects with just a few lines of code. 🚀</p>
-<p>really cool stuff. Can i build kernels for Apple Silicon as well?</p>
-<p>Yes, absolutely!You can find the documentation for Apple Silicon (Metal) here: https://github.com/huggingface/kernel-builder/blob/main/docs/metal.mdAnd here’s an example of a kernel built for Metal: https://huggingface.co/kernels-community/gpt-oss-metal-kernels</p>
+                <p>Stay up to date with AI tools, model releases, and developer workflows that matter.</p>
+<p>Building an AI chatbot is easy! But getting an AI agent to do real work in your CRM, ERP, or ticket tool is a whole new game.</p>
+<p>This is a problem A LOT of dev teams run into right after the first demo…</p>
+<p>The first build works fine on a laptop. Meaning, nothing breaks until real users show up. Then the agent falls apart once it hits real customer data, real access rights, and real traffic.</p>
+<p>So how do you get from a demo to an agent you can trust?</p>
+<p>A Python stack built on FastAPI, Pydantic AI, and safe business APIs is the best way to get there. With this, you can move from a quick test to a live agent without starting over.</p>
+<p>An AI agent is a piece of software that uses a large language model (LLM) as its brain. The goal is to get a task done, not just answer a prompt.</p>
+<p>A normal app follows fixed if-else rules. On the other hand, an agent reads a request and comes up with a plan. Then the agent picks which tools to call. Each agent works through a loop like this:</p>
+<p>Tool calling is the key piece here. With this, the LLM never runs code on its own. The model just sends back a JSON note with a function name and inputs. Your Python app then carries out the real work.</p>
+<p>To build AI agents with Python, first you need to understand how they differ from LLMs.
+
+Classic LLM apps, like chatbots and RAG pipelines, follow a fixed path. The model only writes text from the context you hand it.</p>
+<p>AI agents break out of that path. Meaning, the LLM can steer the flow of your app. The agent can pull up more data, change a record or stop. With an agent, you get:</p>
+<p>So why does this matter? One request can now look up a customer, pull up open tickets and sum up past chats.</p>
+<p>Business setups need a clear line between the model that decides and the code that acts. A common request goes like this:</p>
+<p>In doing so, the LLM only picks what to do. Your backend stays in charge of what is allowed.</p>
+<p>Trying to build AI agents with Python is the best way to go. Python, in general, is the go-to language for AI agents that work.
+
+Per the Stack Overflow 2025 Developer Survey, 57.9% of devs use Python, and to add to this, a live agent tech stack tends to look like this:</p>
+<p>Agents spend most of their time waiting on LLMs and APIs. With this much waiting, blocking code slows things down.</p>
+<p>Building AI agents with Python’s async and await keywords helps here. They let the event loop pick up new requests while it waits.
+
+Meaning, one slow call doesn’t hold up the rest. FastAPI is built around this model. Aside from this, FastAPI gives you:</p>
+<p>Picking a framework when building AI agents with Python comes down to how much control you need. So which one fits your project?</p>
+<p>Most business systems speak REST. Agents use GET to fetch records. They use POST or PATCH to change them. On top of that, webhooks push events, like a new ticket, over to your agent.</p>
+<p>Or, if you prefer, you can use the Model Context Protocol (MCP). This open standard lets an agent find tools on an MCP server. That way, you don’t have to hard-code each endpoint. In short:</p>
+<p>Now for the hands-on part! Here, you’ll build a support AI agent using Python. The agent looks up customer records and checks tickets. Plus, the agent updates CRM data through REST APIs.</p>
+<p>Install Python 3.10 or later. Next, set up a venv with python -m venv .venv. Then install fastapi, uvicorn, openai, pydantic, pydantic-ai, httpx, redis and pytest.</p>
+<p>Store your API keys and CRM base URL in a .env file. Then add that file to .gitignore. That way, your keys never end up in your repo.</p>
+<p>Pydantic AI connects to the OpenAI API for you. The framework reads OPENAI_API_KEY from your env vars.</p>
+<p>When you build AI agents with Python, you need to set the model, the system prompt and a deps class. Meaning, one small class holds the HTTP client and CRM keys.</p>
+<p>As the Pydantic AI docs point out, these get passed in at run time through RunContext. So you never need global vars.</p>
+<p>Run support_agent.run() with a prompt, and the answer comes back in result.output.</p>
+<p>Next, turn Python functions into tools with the @support_agent.tool tag. Pydantic AI turns type hints and docstrings into the JSON schema the model sees.</p>
+<p>Since new_tier is a Literal, a made-up value like gold gets turned down. That way, the value never reaches your CRM.</p>
+<p>Inside your tools, httpx.AsyncClient sends signed GET requests to fetch CRM data. POST or PATCH requests take care of updates.</p>
+<p>When you build AI agents with Python, always set timeouts and catch HTTP errors. With this, a 404 gives the AI agent built with Python a clear note to bounce back from.</p>
+<p>A get_support_tickets tool works the same way, using the customer ID.</p>
+<p>Data kept in a Python list is lost when a Uvicorn worker restarts. So where should past chats live?</p>
+<p>First, give each chat a session ID. Then store the chat turns in Redis for fast reads. On the whole, Redis works best for short-term state.</p>
+<p>For long-term logs, keep them in PostgreSQL. With this, each request loads the log, passes it to the agent and saves the new version.</p>
+<p>FastAPI opens up your AI agent through a POST endpoint. Set up one shared httpx.AsyncClient in the lifespan function. Don’t spin up a new one per request.</p>
+<p>But by doing this, you keep from running out of sockets. The endpoint below loads past chats, runs your AI agents with python and sends back structured JSON.</p>
+<p>Start the app with uvicorn main:app --reload. Then send real-world requests with curl or Postman. Test three kinds of cases:</p>
+<p>Is the agent picking the wrong tool? Tighten up your docstrings and prompt first. On the whole, clear tool notes fix most mix-ups.</p>
+<p>Once your AI agent works against a test API, plug it into the systems your business runs on.</p>
+<p>This is often the hardest part of the whole project. Each CRM, ERP and ticket tool has its own quirks, and someone has to sort them out by hand.</p>
+<p>That’s why more teams now bring in forward-deployed engineers, who work inside a client’s systems and build the custom links and AI workflows on site.</p>
+<p>If you’re weighing up that route, you’ll need to first consider what a forward-deployed engineer costs to avoid burning through your development budget.</p>
+<p>Most business tools have APIs built for machine access. Salesforce and HubSpot have REST APIs for records. ServiceNow uses its Table API for issues. Meaning, each one speaks a language your agent can learn. ERPs like SAP open up stock and order data.</p>
+<p>Salesforce’s REST API Developer Guide shows how to update a record with a PATCH request. On the whole, that’s the same pattern your agent uses.</p>
+<p>The payoff is real. Klarna’s AI helper took on two-thirds of its support chats in its first month. On top of that, the time to sort out an issue fell from 11 minutes to under 2. With these links in place, agents can:</p>
+<p>Static API keys are fine for a demo. If you’re aiming to build AI agents with Python for live use, though, they’re risky. They rarely expire and often carry broad access.</p>
+<p>For machine-to-machine calls, use the OAuth 2.0 client credentials grant. As Microsoft’s docs explain, your backend swaps a client ID and secret for a short-lived access token. With this, your code sends that token as a Bearer token on each call.</p>
+<p>This flow doesn’t hand out refresh tokens. So you just ask for a new token when one runs out. Refresh tokens only come up when the agent acts for a signed-in user. On top of this, you should:</p>
+<p>Custom HTTP code for each endpoint gets hard to keep up with as you add systems.</p>
+<p>MCP sorts this out with one standard for how tools are found and run. An MCP server wraps a system, like your CRM. Then the server lists its tools with set schemas. In doing so, any MCP-ready agent can pick those tools up. What this means for your team:</p>
+<p>To build AI agents with Python that have value, they need to do more than chat. They need to work safely inside the systems your teams use each day.</p>
+<p>And most teams are still early. The same Stack Overflow survey found 52% of devs either don’t use agents or stick to simple AI tools. Meaning, there’s still time to get ahead.</p>
+<p>With Python, FastAPI, and Pydantic AI, you get a solid base. From there, you can connect AI agents to Salesforce, ServiceNow, or your ERP.</p>
+<p>Ready to see what your first business AO agent can do? Point it at a sandbox CRM and find out!</p>
+<p>Get the freshest news and resources for developers, designers and digital creators in your inbox each week</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://huggingface.co/blog/build-rocm-kernels" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.sitepoint.com/how-to-build-ai-agents-with-python-fastapi-and-enterprise-apis/?utm_source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
