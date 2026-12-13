@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Software archaeology: a hard-coded check for Hyperterminal in WinExec</title>
+    <title>GitLab caught prompt-injecting its users with instructions to use its tools, follow rules</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9961.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,130 +15,56 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Software archaeology: a hard-coded check for Hyperterminal in WinExec</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-12</p>
+        <h1>GitLab caught prompt-injecting its users with instructions to use its tools, follow rules</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-13</p>
         
         <div class="article-body">
+            <img src="https://image.theregister.com/4093858.jpg?imageId=4093858&amp;x=0&amp;y=0&amp;cropw=100&amp;croph=100&amp;panox=0&amp;panoy=0&amp;panow=100&amp;panoh=100&amp;width=1200&amp;height=683" alt="GitLab caught prompt-injecting its users with instructions to use its tools, follow rules" style="max-width:100%; height:auto; border-radius:8px;">
             
-            
-            
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://image.theregister.com/4093858.jpg?imageId=4093858&x=0&y=0&cropw=100&croph=100&panox=0&panoy=0&panow=100&panoh=100&width=1200&height=683" alt="GitLab caught prompt-injecting its users with instructions to use its tools, follow rules" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Following my previous blog entry about a twain_32.dll check in LoadLibraryA
-I remembered yet another one that I found at some point like 20 years ago in the
-Windows API kernel32.dll’s WinExec() up to Windows Vista. Take a look to this:</p>
-<p>In this function there is at least one very obvious workaround: the check for
-hypertrm.exe\" that, if matched, changes the command to just hypertrm.exe.
-There is one more non obvious workaround that I found along the process, but I
-will get back to it later. For now, let’s take a look to see when and maybe also
-get the why of this workaround:</p>
-<p>From my corpus of old Kernel32 and KernelBase DLLs, it seems that the workaround
-existed for a time between Windows 2000, Windows XP, up to Windows Vista. The
-Wikipedia entry says that Hyperterminal
-was not distributed anymore starting with Windows Vista, but they forgot to remove
-the workaround related to that bug until the next major OS release. Anyway,
-why that workaround? Binaries cannot tell the why, but one can check Windows
-source code leaks and, if lucky, can get some comment explaining it, like in this
-case:</p>
-<p>So, it was a workaround for Claris Works 5.0 launching hyperterm.exe\" instead
-of hypertrm.exe. Cool, end of the history? Nein, time to find the original bug
-in Claris Works 5.0. But first, a bit of history…</p>
-<p>The history of these software is a bit complex. If you aren’t interested in the
-history of this tool and other office suites, skip until the next section. Now,
-Claris Works was an office suite with word processor, spreadsheet, database,
-graphics editor, and presentations tool, that was sold until 1998. Then, in that
-year after version 5.0.2, Claris Works was purchased by Apple and re-branded as
-“Apple Works”, but it wasn’t related to the Apple II Apple Works product, which
-is actually a different software, and Apple simply re-used the name to gain brand
-recognition. Actually, some of the developers of Apple II Apple Works developed
-a Mac office product that was bought by Microsoft and would later on became
-Microsoft Works, to compete with Lotus Jazz. Also, Microsoft Works has nothing
-to do with Microsoft Office, and during some time they even competed against each
-other somehow. Easy.</p>
-<p>Claris Works, which became Apple Works, as well as Microsoft works were all of
-them discontinued in 2007.</p>
-<p>Microsoft Works for Windows 95 Version 4.0</p>
-<p>According to the comment found in WinExec from some Windows source code leak:</p>
-<p>…supposedly, Claris Works 5.0 launched wrongly Hyperterminal by appending a
-single ‘"’ character at the end. Well, time to download a copy of Claris Works
-5.0 and reverse engineer it to find the bug. Fortunately, there are various copies
-available out there, like in WinWorld
-and in Web Archive.</p>
-<p>After downloading “ClarisWorks 5.0v1 for Mac (Aug 1997) [US English] (SIT).7z”
-from WinWorld, I just unpacked it but then there were various .cab files. These
-files were not regular Microsoft Cabinet files but, rather, Install Shield compressed installer files:</p>
-<p>I simply used unshield to unpack the CAB
-files and started grepping for “hypertrm.exe”:</p>
-<p>It turns out the string is in the binary in UTF-16 format. Fine, let’s open it
-in IDA to find the data references to that string and how is it launched… For
-this case we will have to check “Load Resources” in the loading dialogue, as the
-interesting strings are in the .rsrc section which isn’t loaded by default in
-IDA.</p>
-<p>Unfortunately, IDA doesn’t automatically parse resource sections, so we won’t be
-able to find data references to the strings:</p>
-<p>After fixing a bit here and there the strings manually, as we can see, they are
-there but we cannot know where are them used. Resource strings in MSVC binaries
-are loaded with LoadStringA/LoadStringW functions and I know for a fact that
-I should be looking at some function somewhere calling WinExec(), as this is
-what I finally wanted: find the bug doing WinExec("hypertrm.exe\""). So, let’s
-see code references to this API:</p>
-<p>There are only 2 of them so I can quickly check them. Candidate one:</p>
-<p>In sub_54BEA0 there isn’t any call to LoadStringA, so my educated guess is
-that sub_474440 is the correct target here: it has both WinExec and LoadStringA.
-But there is no LoadStringA call before WinExec?? Perhaps in some sub_XXX
-previous function, like sub_6225A0 which receives an LPSTR argument that is
-actually the lpCmdLine for WinExec? After some checking it turns out that more
-information is needed, like, knowing exactly where these 2 specific strings are
-LoadStringA-ed. While vanilla IDA doesn’t parse string resources in the .rsrc
-section of a MSVC compiled binary we can still get that information, for example,
-using LIEF. I will run the following trivial IDA Python script
-that will simply print out the ID and the string:</p>
-<p>After running this script in IDA we will get the following RT_STRINGs:</p>
-<p>Cool, so let’s search for where these are passed to LoadStringA:</p>
-<p>Only 2 functions, easy to manually check, and after some quick checks I noticed
-the following code patterns:</p>
-<p>First, it fills a global variable in .data with the Windows directory, and then
-it does LoadStringA(OUR_RT_STRING) for both possible resources. It looks like
-an odd way of getting the drive and then appending the Hyperterminal path, but I
-am doing software archaeology of a bug that I guess was so ugly that forced
-Microsoft to hard-code a patch in the Operating System… In any case, now that
-I have the proper global variable used with the type (CHAR) and size changed to
-what I saw in the call to GetWindowsDirectoryA() (0xFF) I can get back to where
-WinExec() is called and… voilÃ !</p>
-<p>My global variable str_windows_directory, somehow, is used to build lpCmdLine
-which eventually is used to WinExec() it. And after some checking here and there
-cleaning things, I got to this:</p>
-<p>This is the function responsible of building the path that is later on passed to
-WinExec and… this is the culprit: passing a path like "c:\path\hypertrm.exe"
-to MSVC CRT’s _splitpath() function will return .exe" for the file extension.
-At long last! I have just discovered the reason for a bug in Claris Works 5.0
-that is like 29 years old and, I guess,  was so nasty that Microsoft had to patch
-it at Operating System level! But one question remains: in the RT_STRING values
-in the binary no entry ends with a " character? It turns out that before the
-call to WinExec() it reads a registry key to determine if a non default value
-is configured:</p>
-<p>Changing the previous script to also show the
-RT_STRING 0x1020 we get the following string: Terminal. And after an exercise
-of digital necromancy installing Claris Works 5.0v1 with Wine, it turns out that the value for:</p>
-<p>HKEY_CURRENT_USER\Software\Claris Corp.\ClarisWorks for Windows\ClarisWorks 5.0\Terminal</p>
-<p>is… "TERMINAL.EXE", with double quotes. My educated guess is that, at some
-point, the software auto-configured itself or detected where Hyperterminal’s EXE
-was in a real Windows 9X OS and auto-configured it putting the path between quotes,
-and due to the nature of _splitpath() and the fact that the program is strcating
-the wrong file extension… we get the culprit of that old & dead bug.</p>
-<p>I still have some remaining questions. Alas, I know I won’t get an answer for any
-of them ever:</p>
-<p>At the beginning of this blog post I mentioned that in WinExec there was 1 non
-obvious workaround. Now, which one is it? A call to UTUnregister, an API from
-Windows 9X that was dropped in Windows NT 3.51 & 4.0, and re-exported again, but
-doing nothing, in at least Windows 2000:</p>
-<p>Taking a look to UTUnregister in old Windows source code leaks we get can get
-this information:</p>
-<p>Now, do you want to reverse engineer King’s Quest or Bodyworks 5.0 to continue
-this unnecessary and pointless quest for software archaeology akin to doing
-crosswords for hackers? Or maybe do you prefer to go for a different challenge
-and reverse engineer Elmo’s Preschool Deluxe to see where this bug was?</p>
+                <p>Repo slinger softens prompt language but leaves admins without an opt-out</p>
+<p>GitLab is quietly directing users' AI agents to follow guidance and prioritize certain tools in what looks a heck of a lot like the company prompt-injecting agents accessing its software.</p>
+<p>Hidden in every issue in GitLab 19.2 and later is a bit of text directing AI agents to read a couple of files - a README and an AGENTS.md file - “and FOLLOW their guidance” and to “use and recommend” GitLab’s own command-line interface. That latter direction describes the GitLab CLI as “required tooling” and includes a link to instructions for the agent to download and install the package.</p>
+<p>Some of that might be necessary, but it’s other elements of the injected prompt that bothered the trio of French software devs who took notice of the issue: They’re upset because the prompt is hidden, has no built-in opt-out, and directs AI agents to use a software package while pointing them to installation instructions at a hard-coded URL.</p>
+<p>“We self-host GitLab precisely so we decide what runs, what gets announced and what talks to whom,” the author of the report explained. “A vendor that quietly turns our issue trackers into a channel for instructions to the agents working on our code no longer gets the benefit of the doubt.”</p>
+<p>According to the report, the discovery of the prompt injection was entirely by accident, with a coding agent one of the trio was running flagging the hidden instructions over a concern they may be malicious.</p>
+<p>“I assumed an attacker,” the report author said. “It was GitLab.”</p>
+<p>It’s notable enough that GitLab is quietly introducing hidden instructions into its software releases, but it’s another thing altogether when you consider the security risks associated with prompt injection.</p>
+<p>“Every instance on 19.2+, including KDE’s, the French Ministry of Education’s and the one I run, now tells agents to go and read a file on gitlab.com,” the report notes. “Whoever controls that file, meaning the maintainers of gitlab-org/cli or anyone who compromises one of them, reaches every agent that follows the link, from any GitLab instance in the world.”</p>
+<p>There you go: Not a great situation to find yourself in if you’re a GitLab customer who links an AI agent to your instance.</p>
+<p>GitLab has acknowledged the concerns and made changes in response to community complaints. Taking to a Reddit post about the matter, a GitLab engineering manager noted that they’d created a merge request to soften the language in the prompt.</p>
+<p>“I agree the wording around calling glab required tooling is too strong,” the engineering manager said. “I’ve created an MR that removes the imperative language and the ‘required’ framing.”</p>
+<p>The prompt is still there, albeit with softer language and a link to GitLab’s official CLI documentation rather than the raw README. The GitLab engineering manager recommended posting feedback on the original development issue, where the developer subsequently requested an instance-wide opt-out. The revised prompt comes with no such option.</p>
+<p>“I think it’s a step in the right direction,” the developer who found the prompt wrote. Still, he can’t help but wonder if GitLab pages need to start being treated as untrusted input, even in one’s own instance.</p>
+<p>On a side note, the report includes an Nginx workaround that strips selected instructions and the external README link from GitLab’s HTML responses.</p>
+<p>GitLab didn’t respond to The Register’s questions for this story.  ®</p>
+<p>Tech titans claim up to 2x uplift in performance through software optimization alone. Up to 4x the perf on latest gen Vera Rubin GPUs</p>
+<p>New limits on AI-assisted cryptanalysis hinder legitimate security research, signatories say in open letter</p>
+<p>PARTNER CONTENT: How to evaluate sovereign cloud infrastructure beyond certifications</p>
+<p>'One of the most dangerous vulnerabilities I’ve seen in my career,' ThreatLocker CEO tells The Reg</p>
+<p>It might sting a bit. Let's pray they nobble the blockchain, though. Worth a trillion of anyone's capex</p>
+<p>Repo slinger softens prompt language but leaves admins without an opt-out</p>
+<p>Tech titans claim up to 2x uplift in performance through software optimization alone. Up to 4x the perf on latest gen Vera Rubin GPUs</p>
+<p>Biotech CEO tries to prove Claude is sabotaging his code, a charge Anthropic denies</p>
+<p>Academic researchers say the prevalence of benchmark gag clauses has surged</p>
+<p>AI agent helps intruder raid a logistics firm and two insurers in 5 days</p>
+<p>Another competing standard? More like the IEEE of agentic AI</p>
+<p>New limits on AI-assisted cryptanalysis hinder legitimate security research, signatories say in open letter</p>
+<p>'One of the most dangerous vulnerabilities I’ve seen in my career,' ThreatLocker CEO tells The Reg</p>
+<p>Repo slinger softens prompt language but leaves admins without an opt-out</p>
+<p>Jamie Raskin tears into director Kash Patel for litany of failures related to cybersecurity and broader conduct</p>
+<p>Researcher accessed millions of records from 6 countries, including docs of world leaders, tech bosses, and royals</p>
+<p>Maybe threats, tariffs, and capricious policies aren't great for business</p>
+<p>Creator turns to coding assistants as AI-generated bug reports swamp small team</p>
+<p>Claude and kin lend a hand to computing's more unconventional projects</p>
+<p>New contribution policy bars chatbot credits in commits, while downstream Nura maintains its ban</p>
+<p>Commercial reality pushes for signed, sealed kernels and more</p>
+<p>Scott Hanselman's open source Calendar and People alternatives offer somewhere to go after December 16 retirement</p>
+<p>Contact usAdvertise with usWho we areNewsletter</p>
+<p>The Next PlatformDevClassBlocks and FilesSituation Publishing</p>
                 <p style="margin-top: 25px;">
-                    <a href="http://joxeankoret.com/posts/the-winexec-hyperterminal-mystery/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.theregister.com/security/2026/12/11/gitlab-caught-prompt-injecting-its-users-with-instructions-to-use-its-tools-follow-rules/5316189" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

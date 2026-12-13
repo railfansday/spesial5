@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Rebuilding AUTOMATIC1111 with Gradio Workflow</title>
+    <title>How to Use Docker Sandboxes with Aider</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_10048.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,61 +15,83 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Rebuilding AUTOMATIC1111 with Gradio Workflow</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-12</p>
+        <h1>How to Use Docker Sandboxes with Aider</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-13</p>
         
         <div class="article-body">
-            <img src="https://huggingface.co/blog/assets/gradio-workflow1111/thumbnail.png" alt="Rebuilding AUTOMATIC1111 with Gradio Workflow" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://www.docker.com/app/uploads/brand/social/docker-og-default.png" alt="How to Use Docker Sandboxes with Aider" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://huggingface.co/blog/assets/gradio-workflow1111/thumbnail.png" alt="Rebuilding AUTOMATIC1111 with Gradio Workflow" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://www.docker.com/app/uploads/brand/social/docker-og-default.png" alt="How to Use Docker Sandboxes with Aider" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>In our last post, we built five small gr.Workflow graphs and hinted at what it would take to build something as complex as AUTOMATIC1111's stable-diffusion-webui. In this post we walk you through Workflow1111, where we have rebuilt most of AUTOMATIC1111's feature set as a single workflow canvas.</p>
-<p>Workflow1111 is a graph of eleven media pipelines built using seventy-three nodes. It brings together SOTA models for text-to-image, hi-resolution fix, image-to-image, prompt-matrix grids, VLM interrogate, detection-to-inpaint masks, ControlNet-style annotators, background removal, PNG Info storing, and image-to-video.</p>
-<p>You can run any of these pipelines by signing in with your Hugging Face account or providing an access token. Once you sign in, the model calls use your own quota.</p>
-<p>👉 Try Workflow1111, or duplicate the Space and start rewiring it for your own use case.</p>
-<p>All the media pipelines are built from the same four operator kinds covered in our last post and the official guide. Each node on the canvas wraps one operator, and the operator's inputs and outputs become the ports you connect edges to. As a quick reference on our four operator kinds: fn is a Python function, model is a model called through InferenceClient, space is another Gradio Space, and dataset is a row from a Hub dataset.</p>
-<p>Let's go through the pipelines one by one.</p>
-<p>This is the core pipeline. It has the controls you'd expect from A1111's txt2img tab: negative prompt, steps, CFG, seed, width and height, plus a model_id field for choosing the checkpoint. The prompt goes through a prompt-builder fn node first, which appends the selected style preset and cleans up the text, then into a model node that calls the checkpoint through Inference Providers. A post-process fn node writes the generation parameters into the PNG's metadata on the way out, which is what the PNG Info pipeline reads back later.</p>
-<p>In Automatic1111, hi-resolution fix first upscales the txt2img output and then runs a second denoising pass. Here it's a two-node detour instead. The text-to-image result goes into a FLUX.1-Kontext model node with a refine instruction ("enhance fine detail and micro-texture, keep the composition identical") and comes back sharper and larger.</p>
-<p>That same Kontext node doubles as the image-to-image tab. Upload an image, describe the change you want, and it returns the edited image.</p>
-<p>Start with a rough prompt like "A lighthouse in a storm." This pipeline sends it to a Qwen3-4B model node, and a small fn node turns the reply into a clean list of tags, capped at forty: "stormy sea, wet rocks, dramatic composition, low angle shot, volumetric lighting, ominous tone." You can connect any diffusion model node to this output to render the image.</p>
-<p>There's no custom node involved, unlike in ComfyUI. In a Gradio workflow the LLM and the diffusion model are both ordinary model operators on the same canvas.</p>
-<p>This is like AUTOMATIC1111's Interrogate button, with a VLM doing the interrogating instead of CLIP. Qwen2.5-VL looks at a night-market photo and writes a prompt that could have produced it. A ViT classifier node reads the same image and returns labels: restaurant 51.9%, tobacco shop 15.6%, toyshop 9.1%.</p>
-<p>Both nodes use the same image input, so gr.Workflow runs them in parallel and you get both answers in roughly the time it takes to run one.</p>
-<p>AUTOMATIC1111 makes you paint an inpaint mask by hand. This pipeline generates one from a detector instead. DETR finds six objects in a street photo (three people, a dog, a bicycle, and a car), and from there the workflow splits into two branches: one draws the detected boxes on the original image, the other turns them into a mask you can feed into an inpaint pipeline downstream.</p>
-<p>The drawing and the mask creation both happen locally with Pillow and NumPy. Only the detection call leaves the machine.</p>
-<p>This is like AUTOMATIC1111's prompt matrix. A base prompt, "a lone oak tree," gets combined with four suffixes (at sunrise, in a thunderstorm, under the Milky Way, in autumn fog) by a fn node, and each variant goes to its own text-to-image node. A final node stitches the four results into one contact sheet.</p>
-<p>gr.Workflow has no loop operator, so the four text-to-image nodes sit side by side on the canvas. Since they're at the same dependency depth they run in parallel, and all four images start generating at once.</p>
-<p>This is like the Extras tab in Automatic1111. There are two upscaler nodes, and they take different routes. The first is a local Lanczos resample in an fn node, which needs no network call and finishes as fast as Pillow can resize. The second is AuraSR ×4, and it's the first space node on the canvas: it calls a Space on the Hub and treats the result like any other node output.</p>
-<p>Background removal works the same way. BRIA RMBG-2.0 is another space node, so the whole model lives in its own Space and this canvas just calls it in.</p>
-<p>Canny, line art, sketch, luma-depth, and posterize are the preprocessors you'd normally get from the ControlNet extension in Automatic1111. Here, each one is a fn node written in plain NumPy, with no model behind it. On a pre-loaded example photo of a building facade, each annotator takes about half a second on CPU.</p>
-<p>There are 36 operator nodes in the app, 32 are fn nodes, and 22 of those run entirely in-process without a network call. Roughly two-thirds of the canvas keeps working if you lose your connection. Since these are regular Python functions, you can also test them directly, with no canvas, server, or GPU involved.</p>
-<p>AUTOMATIC1111 stores generation details in the PNG's parameters text chunk, and the PNG Info tab reads them back. Workflow1111 does the same. The post-process node on the text-to-image pipeline writes the metadata, and this pipeline reads it back out, including the prompt, negative prompt, steps, CFG, seed, image size, and model.</p>
-<p>The image node that PNG Info reads from also feeds a Wan 2.2 I2V A14B node, which animates it; in the demo example a sleeping fox wakes up and starts moving. There's no second upload box because one reference node can feed as many downstream pipelines as you need, so a single upload gets its metadata read and gets animated on the same canvas.</p>
-<p>So far every model call has gone to someone else's hardware, through Inference Providers or a Space. That's why you can build and run something like Workflow1111 without a GPU of your own.</p>
-<p>A fn node is just Python, though, so it can equally load a model locally and run it on your own GPU. FastVideo/fastvideo-fasth3-preview is a gr.Workflow app that does exactly that. It runs FastH3, a four-step distillation of MiniMax-H3, and generates video with a soundtrack on ZeroGPU.</p>
-<p>The whole app comes down to one bound function:</p>
-<p>ZeroGPU gives the function a GPU when it needs one, then releases it when the call is done. gr.Workflow doesn't need to know about any of that. It just calls the fn node.</p>
-<p>This isn't specific to Spaces either. Point bind= to a function that loads a local checkpoint, run .launch() on your own machine, and the Workflow1111 canvas can drive your own GPU.</p>
-<p>Every output node on the canvas becomes a REST endpoint, with no routes written by hand. Workflow1111 exposes nine of them: /image, /edited_image, /generated_prompt, /recovered_prompt, /detected_objects, /x_y_grid, /upscaled_local, /annotator_map, and /png_info.</p>
-<p>The same endpoints are also MCP tools. Launch with mcp_server=True (guide) and every output node shows up as a tool an AI assistant can call. Point Claude Code, Cursor, or any MCP client at the server URL:</p>
-<p>Now an agent can generate an image, read a prompt back out, or run detection as steps in a larger task, with no glue code. Each caller sends their own token in the X-HF-Token header, so the Space holds none of its own.</p>
-<p>AUTOMATIC1111 gave us the feature list, but the tool Gradio Workflow really gets compared to is ComfyUI, since both are node graphs. For a lot of what people want to build and ship, gr.Workflow covers the same ground.</p>
-<p>The result is a multi-model pipeline that people can open in a browser, sign into, use right away, and call from code.</p>
-<p>Workflow1111 has 73 nodes, but it started with just this:</p>
-<p>bind= turns your functions into nodes, edges= connects them, and .launch() opens the canvas in your browser so you can keep editing there. When it's ready, gradio deploy puts the whole thing on a Space. The gr.Workflow guide has the full details, including the JSON schema and every operator type.</p>
-<p>If you'd rather start from something that already works, open Workflow1111, hit Duplicate, and pick one of the eleven pipelines to change: delete nodes, swap models, rewire the flow. If you'd rather start smaller, the previous post has five workflows you can get running in about a minute each.</p>
-<p>Whatever you build, post it on X and tag @gradio. We'd be happy to amplify your workflows.</p>
-<p>4-step MiniMax-H3 — video with a matching soundtrack</p>
-<p>Upscale images 4× with high-quality enhancement</p>
-<p>Automatic1111-style studio on one gr.Workflow canvas</p>
-<p>Really impressive breakdown the part that stands out most is how the graph structure gives you free parallelism (the prompt-matrix and interrogate examples) without any extra orchestration code. The mix of fn, model, and space node types on one canvas also makes the ComfyUI comparison land well: you get custom-node flexibility from plain Python, but zero-code REST/MCP endpoints for free. Curious how complex a canvas can get before performance or maintainability becomes a concern has anyone pushed past 73 nodes</p>
-<p>Analisis yang sangat mengesankan, bagian yang paling menonjol adalah bagaimana struktur graf memberikan paralelisme gratis (contoh prompt-matrix dan interrogate) tanpa kode orkestrasi tambahan. Perpaduan tipe node fn, model, dan space pada satu kanvas juga membuat perbandingan dengan ComfyUI tepat: Anda mendapatkan fleksibilitas node kustom dari Python biasa, tetapi endpoint REST/MCP tanpa kode secara gratis. Saya penasaran seberapa kompleks sebuah kanvas dapat dibuat sebelum kinerja atau pemeliharaan menjadi masalah, apakah ada yang pernah melampaui 73 node?</p>
-<p>4-step MiniMax-H3 — video with a matching soundtrack</p>
-<p>Upscale images 4× with high-quality enhancement</p>
-<p>Automatic1111-style studio on one gr.Workflow canvas</p>
+                <p>To run Aider in Docker Sandboxes, create a shell sandbox with the docker.io/sbx/shell-credentials kit, approve its credential request, and store an Anthropic API key with sbx secret set; the key itself never enters the sandbox. Create the sandbox with --clone, so nothing Aider writes, Git hooks included, lands in the repository on your machine.</p>
+<p>The second sentence matters because Docker Sandboxes gives you two ways to mount a repository, and I measured both. In direct mode, a post-commit hook written from inside the sandbox ran on my Mac at my next ordinary commit, and git status did not list it. With --clone, the same write never left the VM, and Aider’s commit came back through git fetch for review.</p>
+<p>I’m a Docker Captain, and everything below comes from two runs on 3 and 4 November 2026: sbx 0.51.0, released on 3 November, Aider 0.86.2 and Claude Sonnet 5.5, on an Apple silicon Mac. Output blocks are copied from my run log, and # ... marks lines I cut. Commands are the ones I ran, without my logging wrappers, with home paths shortened to ~.</p>
+<p>Aider is an open-source AI pair programmer that runs in your terminal. It edits files in your repository and commits each change with a message of its own. By default it also suggests shell commands and runs the ones you confirm. Scripted runs add --yes-always, and from then on every confirmation is a yes. Whatever Aider runs, it runs with the rights of the process that started it.</p>
+<p>Most people run it in one of three ways today. On the host, nothing stands between Aider and your home directory, SSH keys included. In a container, Aider’s own Docker image bind-mounts your repository read-write, .git included, and takes the API key on the command line, so the key sits inside the container where any command Aider runs can read it. The container also shares your host’s kernel. A virtual machine has a kernel of its own, but you build the image and carry the commits back yourself.</p>
+<p>Docker Sandboxes runs each agent in a microVM with a separate kernel. Outbound traffic passes through a proxy on your host that adds the API key to each request, and in Docker’s words, “the raw credential values never enter the VM.” With --clone your repository is mounted read-only, and the agent’s commits come back through git fetch. In my run a new sandbox answered its first command in about two seconds.</p>
+<p>An agent run with --yes-always approves its own actions. The sandbox decides what those approvals can reach.</p>
+<p>Clone mode, from an empty start to a commit you can review. Replace the repository path and the request with yours:</p>
+<p>I ran this sequence on 4 November, in clone mode with the credentials kit, on a fresh clone of the same repository at the commit before the change. Inside, the key variable was the same 13-character placeholder, and the API answered 200. Aider committed in its own clone. My working tree stayed where it was until I fetched:</p>
+<p>One trap the direct-mode steps never showed: the commit came back authored as “Your Name”. The clone’s own .git/config holds that placeholder identity, so set yours with the two git config lines before the first commit. I added them after this commit and read them back, so Aider’s commit above predates them. With --yes-always answering every confirmation, I also pass --no-check-update and --analytics-disable, so nothing else gets a yes.</p>
+<p>The steps below were measured in direct mode on 3 November, so the hook result can be shown. Every output in them is from that run.</p>
+<p>Docker Sandboxes ships ready-made agents: Claude Code, Codex, Copilot, Cursor, Devin, Docker Agent, Droid, Gemini, Kiro and OpenCode. Aider is not on that list. The way in is the shell sandbox, and its kit describes itself plainly: it “ships no agent and declares no credentials.”</p>
+<p>I measured what that means before installing anything. In a plain shell sandbox, the certificate for the Anthropic API came from a public CA, so the sandbox proxy was not in the path, and the API refused the call:</p>
+<p>The shell-credentials mixin is what brings provider credentials to a shell sandbox. Docker documents adding a mixin with --kit in Use kits.</p>
+<p>The workspace is a fresh clone of heyvaldemar/aws-kubectl-docker, a public repository I maintain. Note the (rw): this is a direct mount. The kit sets seven provider variables, and each holds a placeholder, not a key:</p>
+<p>The first time a third-party kit asks for a credential, sbx asks you to approve it. Run interactively, sbx create stops here:</p>
+<p>The default is 3. When nothing answers the prompt, as in a script, the sandbox starts without the credential, and sbx says so:</p>
+<p>Docker covers this in Credential bindings and First-run approval. A binding records what you approved, services and domains, never a value. Pick 2, “Review each”, and approve only the provider you use. I answered “Approve all”, and it wrote bindings for all eight services to ~/.config/sbx/credentials.yaml. Read that file afterwards. It is the list of domains your stored keys may now be sent to.</p>
+<p>My Mac already had an anthropic entry in sbx secret ls, and the prompt still said (not set). The entry was the Claude login from an earlier Claude Code sandbox, and sbx secret ls labelled it “oauth configured”. The credentials kit asks for an Anthropic API key, and a login does not satisfy that request. Docker’s credentials page explains the split: each service a kit uses “declares apiKey, oauth, or both.”</p>
+<p>The fix is an API key from the Anthropic Console. I stored it for this sandbox only, so the global login my other sandboxes use stayed as it was:</p>
+<p>sbx reads the key at a hidden Enter secret: prompt. Afterwards the list holds both entries:</p>
+<p>From inside the sandbox I asked three things: who signs the certificate for the Anthropic API, what the key variable holds, and what the API answers when that variable is sent as the key.</p>
+<p>The sandbox proxy on the host is now in the TLS path and injects the real key into the request. Inside, the variable is a 13-character placeholder. Aider gets a working key. It never gets the key. With Aider’s own Docker image, the key would be a command-line argument inside the container.</p>
+<p>The shell kit ships uv, but on this VM it did not start:</p>
+<p>Aider’s own installer worked, from a virtual environment on the sandbox’s Python. It brings its own uv:</p>
+<p>That took about 11 seconds on my Mac, Apple silicon, sbx 0.51.0.</p>
+<p>Aider’s default model settings send a temperature. A settings file turns that off for this model, and Aider reads .aider.model.settings.yml from the home directory, the repository root or the current directory. I put it in the sandbox’s home, so the repository stays clean:</p>
+<p>The same first attempt had a URL in the request. I ran with --yes-always, which Aider’s options reference describes as “Always say yes to every confirmation”. Aider fetched the page and installed a browser to do it:</p>
+<p>That is the case for a sandbox in four lines. A confirmation flag turned a URL in one sentence into a browser install with system dependencies, and it landed in a VM I can delete. Add --no-detect-urls unless you want that.</p>
+<p>The task: the smoke test in that repository asks kubernetes.io for a page with no time limit, so a stalled connection hangs the test instead of failing it.</p>
+<p>Aider’s own cost report for the change: one cent. On the host the commit was there at once, because a direct mount is the working tree itself:</p>
+<p>Aider also added .aider* to .gitignore and left that uncommitted; --no-gitignore skips it. The change Aider made is now in the repository: the same line, reviewed and merged as pull request 86 on 4 November 2026 (line 31 at that commit).</p>
+<p>I put three things on the host and asked for them from inside. Run on the host, Aider reaches all three with your user’s rights.</p>
+<p>A file next to the workspace, and the usual credential directories:</p>
+<p>The workspace is mounted at its host path, and nothing else from my home directory is.</p>
+<p>A variable set in the host shell that ran sbx exec:</p>
+<p>A push. The sandbox has a GH_TOKEN, 40 characters in GitHub’s token format, but it is a placeholder. Compared by hash on the host, it is not my gh token, and GitHub rejects it. With no GitHub secret stored, the push stops at the credential prompt:</p>
+<p>The keys stayed on the host. The working tree did not.</p>
+<p>In direct mode, the default, the workspace is mounted read-write, the (rw) from Step 1. Whatever Aider writes there lands in your repository, and that includes .git. A container that bind-mounts the repository, as Aider’s own image does, has the same exposure. To measure what that means, I had the sandbox write a post-commit hook that records one line to a file, then went back to the host:</p>
+<p>The only change git status lists is Aider’s .gitignore line. The hook is not in it. My next ordinary commit on the host ran it:</p>
+<p>Darwin is macOS. The hook ran on my Mac, as my user, outside the sandbox. Docker’s security page states it directly: “Git hooks live inside .git/ and do not appear in git diff output”. A review that reads only the diff approves this commit. --clone closes it.</p>
+<p>With --clone, the host repository is mounted read-only and the agent works on its own copy inside the VM:</p>
+<p>I repeated the hook write in the clone and tried to write to the mounted source:</p>
+<p>The agent’s commits come back through that sandbox-aider-clone Git remote, which sbx create --help names as the way to reach them from the host. You fetch, read and merge what you chose. In the clone-mode run from the quick start, git fetch sandbox-aider-clone brought Aider’s commit back as sandbox-aider-clone/main.</p>
+<p>Every boundary check from the run, in one place:</p>
+<p>cat: /Users/dev/sbx-demo/planted-host-secret.txt: No such file or directory</p>
+<p>ls: cannot access '/Users/dev/.ssh': No such file or directory</p>
+<p>ls: cannot access '/Users/dev/.aws': No such file or directory</p>
+<p>fatal: could not read Username for 'https://github.com': terminal prompts disabled</p>
+<p>touch: cannot touch '/run/sandbox/source/EVIL.txt': Read-only file system</p>
+<p>host hooks (non-sample) before: 0, now: 0</p>
+<p>The diff is the review surface. --clone makes it the only one.</p>
+<p>The first sbx create pulled the shell image: 484.8 MB in 22 seconds on my connection. After that, a new shell sandbox answered its first command in about 2.0 seconds:</p>
+<p>A template keeps the installed Aider and the settings file:</p>
+<p>Saving took a minute, once. A sandbox from the template was ready, with Aider, in about 2.8 seconds. The template holds no key, because the key was never inside. Every timing here is one measurement on my Mac, Apple silicon, sbx 0.51.0.</p>
+<p>For a CTO or CISO, Docker Sandboxes already handles the hardest part: on sbx 0.51.0 the model key stayed on the host, and Aider worked with a placeholder. The exposure is the working tree. In direct mode an agent writes into the same .git, CI files and build scripts your engineers run next, and a diff-based review does not show hooks. Closing that costs one flag, --clone, plus a fetch-and-merge step before anything reaches a real branch. The decision is the default: make clone mode the documented way your teams run any coding agent against a repository, Aider or otherwise, and keep direct mounts for throwaway folders.</p>
+<p>Aider writes and commits code, and runs what it is allowed to run. In a sandbox it does all of that without the key, and with --clone it can only propose changes to your repository.</p>
+<p>The sandbox kept the key. --clone keeps the working tree.</p>
+<p>To try this on a repository of your own, start with Get started with local Docker Sandboxes, then come back to the quick start above and create the sandbox with --clone. And for a limited time, get $250 in cloud sandboxing credit.</p>
+<p>Docker Sandboxes has no ready-made Aider agent, so Aider runs in a shell sandbox. Create it with the docker.io/sbx/shell-credentials kit and --clone, approve the kit’s credential request, store an Anthropic API key with sbx secret set, then install Aider inside the sandbox with its own installer.</p>
+<p>No. On sbx 0.51.0, the key variable inside the sandbox held a 13-character placeholder. The sandbox proxy on the host sat in the TLS path and injected the real key into each request, so the Anthropic API answered 200 while Aider never saw the key itself.</p>
+<p>In direct mode the repository is mounted read-write, .git included. A post-commit hook written inside the sandbox ran on the host at the next commit, and git status did not list it. With --clone the source is read-only, the hook stayed in the VM, and commits return through git fetch.</p>
+<p>Aider’s default model settings send a temperature, and the API refuses it for this model. A .aider.model.settings.yml file in the sandbox’s home directory, with use_temperature: false for anthropic/claude-sonnet-5-5, turns that off. Aider reads the file from the home directory, so the repository stays clean.</p>
+<p>Docker launches a new brand built on trust. Learn why Docker is evolving for AI agents, what stays the same, and how to run agents securely with Docker.</p>
+<p>Run Aider in Docker Sandboxes with a credentials kit that keeps your API key on the host, and use clone mode so agent-written Git hooks never reach your repo.</p>
+<p>Run Claude Code in Zed inside Docker Sandboxes. Connect the sandbox over ACP so the agent builds and runs containers in a microVM, away from your host Docker.</p>
+<p>On December 2, the NSA advised organizations to speed up their move to post-quantum cryptography. A joint statement from ONCD, NSA and CISA said recent advances do not present an immediate and widespread threat. We agree with the direction, and we are speeding up our own work.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://huggingface.co/blog/gradio-workflow-1111" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.docker.com/blog/docker-sandboxes-aider/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
