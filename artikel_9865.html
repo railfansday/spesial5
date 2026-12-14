@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>We can do better than realloc</title>
+    <title>VIP passports exposed by Swiss cheese border security</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9865.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,56 +15,63 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>We can do better than realloc</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-13</p>
+        <h1>VIP passports exposed by Swiss cheese border security</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-14</p>
         
         <div class="article-body">
-            <img src="https://belkadan.com/blog/images/logo-large" alt="We can do better than realloc" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://image.theregister.com/253170.jpg?imageId=253170&amp;x=0&amp;y=0&amp;cropw=100&amp;croph=100&amp;panox=0&amp;panoy=0&amp;panow=100&amp;panoh=100&amp;width=1200&amp;height=683" alt="VIP passports exposed by Swiss cheese border security" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://belkadan.com/blog/images/logo-large" alt="We can do better than realloc" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://image.theregister.com/253170.jpg?imageId=253170&x=0&y=0&cropw=100&croph=100&panox=0&panoy=0&panow=100&panoh=100&width=1200&height=683" alt="VIP passports exposed by Swiss cheese border security" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Every time I think realloc might be the answer, I look up its behavior and shake my head. Baking the memcpy into the semantics is just so, so bad. - Doug Gregor</p>
-<p>The C and POSIX standards define a few functions for managing heap-allocated memory.</p>
-<p>This is all you really need—well, actually, aligned_alloc and free are all you really need—but it leaves two possibilities on the table:</p>
-<p>To address this, C and POSIX also specify one additional function1:</p>
-<p>realloc does have a number of problems, several around various edge cases:</p>
-<p>But the bigger problem is that if you wanted to use malloc+memcpy+free, you could have just done that, likely with greater knowledge of how much you actually want to memcpy. The reason people want to use realloc is because of that optimization path, where the allocation is updated in-place. And that is a useful optimization in a lot of cases!</p>
-<p>This post was prompted by me griping about Rust’s recently-stabilized Allocator API and someone else asking “what’s wrong with realloc?” None of this is novel, just accumulated insight from others over years working on compilers and low-level libraries. It’s probably been written up before, even, but this is my version; if you find others, send them to me and I’ll link them.</p>
-<p>When resizing a vector (Rust Vec, Swift Array, Zig ArrayList), realloc’s behavior is pretty close to ideal. But that isn’t always true; as a simple example, expanding a hashtable requires moving the items around to the positions appropriate for the new table size. In this case, the “memcpy” part of the realloc slow path is wasted work! Not only are some of the entries in the hashtable unoccupied, but if you already have an in-place post-realloc adjustment algorithm available, it works just as well as a cross-allocation adjustment algorithm.2 So a hashtable expand would ideally look something like this:</p>
-<p>Now, you might say this is a micro-optimization, and you wouldn’t be wrong. But data structures are exactly where micro-optimizations can make a real difference. Still, if that doesn’t convince you, there is a correctness argument to be made as well.</p>
-<p>The other consequence of realloc formally doing a new allocation is that…the contents of the allocation are no longer at the same address! Which wouldn’t matter so much except that pointers exist. Expanding an existing allocation would mean that existing objects would keep their addresses, and that means pointers to them don’t need to be updated or recreated.</p>
-<p>Now, this still has to be used carefully. Extending an allocation in-place can fail (e.g. if there’s already something immediately following the existing allocation!), but whatever reason you originally had for wanting to expand the allocation didn’t go away. But what you do about it might be different; in a rope data structure, for example, failure to extend an existing allocation could mean adding a new link in the chain rather than replacing an existing one. For a C++ vector containing types that are non-trivial to move, reallocating the buffer in a new place requires that custom code be run to move the objects rather than memcpy. (The most common reason for this is that the object is self-referential, i.e. it has a pointer referring to something within its own bounds.) As is, realloc cannot be used with such types, dropping that fast path on the floor. Basically, by doing less, we can make stronger guarantees, which in turn makes the API suitable for a broader set of use cases.</p>
-<p>As I mentioned above, none of this is new. People have known that expand is a better API for a long time, and consequently a lot of them have done something about it!</p>
-<p>Unfortunately, it’s not in the C standard, though it was proposed back in 2004. It’s not in POSIX either, since there doesn’t quite seem to be a common interface for it. And it’s not in Rust’s Allocator API, though it may get added in the future. And every time I see it, it’s just a little more frustrating that it’s not there.</p>
-<p>For Rust, they’re worried about the current compiler assumptions:</p>
-<p>Notably, in-place growing and/or shrinking without invalidating preexisting pointers (i.e. actually changing the size of the allocation in the abstract machine) needs proper support from LLVM which may not happen in the near future.</p>
-<p>This does make me wonder whether Clang, an LLVM-based C compiler, is doing the correct thing when interacting with C code that uses the expand/resize functions above. (If any LLVM folks know where this is tracked, I’ll link it here.)</p>
-<p>In any case, there are years of discussion around allocators in Rust, and I did not find the precise place where the in-place APIs were removed from the proposal, which were there in the past. (Nor did I look very hard, nor do I want you to use an LLM to look for me.) Don’t go shout at the Rust folks about this; they at least left space for adding it in the future, since it can have a trivial default implementation (“failed to resize”). If you do want to get involved here, go ask—in a friendly way—if there’s a way to help in one of their usual channels. A possible reference: “Support realloc without copying?” in the wg-allocators space.</p>
-<p>For the C standard, the problem as I understand it is mostly inertia. Anything new added to C means more work for the people who make C stdlibs, even with the “trivial default implementation”. And since it’s not available everywhere, it can’t be framed as “standardizing existing practice”. But since it’s not in the standard, general-purpose libraries and portable programs can’t use it, and the desire for it is invisible!</p>
-<p>So, Apple and glibc and musl and tcmalloc folks, maybe try to get this into your libraries? Break the cycle! Cite a 1% speedup somewhere, I don’t care. And then complain if Clang and GCC don’t handle it correctly—for once MSVC should be ahead of the curve here.</p>
-<p>Thanks to Doug for letting me quote him, and to JeanHeyd Meneide / ThePhD and several others for past discussions on realloc.</p>
-<p>Technically there’s another common extension mentioned in POSIX, reallocarray. This does the same overflow-checking multiplication that calloc does but otherwise behaves like realloc.</p>
-<p>There are also new heap management functions in C23, free_sized and free_aligned_sized, which behave like free but may be implemented more efficiently with the size/alignment of the allocation available. free_sized_aligned can only be used with aligned_alloc and free_sized must not be used with aligned_alloc. These likewise are not so relevant to our story. ↩︎</p>
-<p>Technically a cross-allocation adjustment algorithm is accessing twice as much memory and thus may be accessing twice as many cache lines, thus resulting in slower behavior than in-place. Someone who’s a better micro-optimizer than me may therefore choose to use a different access pattern for in-place vs cross-allocation post-realloc hashtable adjustment. ↩︎</p>
-<p>This entry was posted on
-			December
-			12,
-			
-				2026
-				and is filed under
-				Technical.
-			
-			
-			
-				Tags:
-				
-					C, 
-				
-					Rust</p>
-<p>Copyright © 2007-2026 Jordan Rose
--dealloc is powered by Jekyll/Shadowbox</p>
+                <p>Researcher accessed millions of records from 6 countries, including docs of world leaders, tech bosses, and royals</p>
+<p>Security flaws in six countries' immigration systems exposed passport scans and travel records belonging to world leaders, tech bosses, royals, and other travelers, according to researcher Eaton Zveare.</p>
+<p>Zveare said the passport scans of former UK prime ministers Sir Tony Blair and Boris Johnson – as well as UK royals Harry Mountbatten-Windsor, Meghan Markle, and Edward Mountbatten-Windsor – were among the cache exposed by the security flaws.</p>
+<p>Asked about the exposed British passport records, a UK government spokesperson told The Register: "We are urgently investigating a potential breach of British nationals' data from international databases. While that investigation continues, it would be inappropriate to comment further."</p>
+<p>Also affected were tech magnates Sam Altman and Bill Gates, European politicians Emmanuel Macron, Frank-Walter Steinmeier, and António Costa, and Indian prime minister Narendra Modi, all of whom had their visa applications exposed, revealing passport and contact details.</p>
+<p>Presenting his findings at the Black Hat Europe conference, held in London this week, Zveare said that he gained access to passport, visa, and immigration databases, in some cases with administrative privileges.</p>
+<p>"The issues in Nigerian immigration systems were so plentiful that the entire Black Hat Europe talk could have been dedicated to this country alone," Zveare writes.</p>
+<p>Exploiting vulnerabilities allowed him to access various systems related to international and domestic passport databases, e-visa applications, immigration dashboards, and the Border Management Information System (BMIS), software used at border control.</p>
+<p>This level of access gave Zveare the privileges to approve or deny passport applications, issue refunds, or alter fees, he said.</p>
+<p>In the case of the immigration-related dashboards, Zveare said accessing them required no login whatsoever, although it wasn't this easy across the board.</p>
+<p>Accessing Nigeria Immigration Service's passport back-office system required modifying front-end JavaScript code to bypass token refresh errors before inserting hardcoded admin roles and embassy codes to gain admin rights.</p>
+<p>Accessing the BMIS was a case of exploiting sensitive APIs that responded to requests without authorization.</p>
+<p>With admin privileges to the BMIS, which Zveare described as seemingly vibe-coded, the researcher said he could have flagged individuals for border investigations, or added them to a watch list or stop list.</p>
+<p>Zveare said the system used multi-factor authentication, IP and country restrictions, and geofencing to protect against misuse, but it wasn't enough to stop him from accessing it.</p>
+<p>The researcher gained admin access to various other systems related to immigration control, e-visa platforms, deportation portals, and passport databases using similar API and token flaws.</p>
+<p>Other affected countries included Ethiopia, Fiji, Sri Lanka, Zambia, and Ghana.</p>
+<p>Zveare said all the vulnerabilities had been fixed before he presented his findings at Black Hat Europe.</p>
+<p>After he began outreach efforts in late 2025/early 2026, disclosure and remediation stretched over months, although response times varied sharply between countries.</p>
+<p>The computer emergency response teams (CERTs) of Nigeria and Fiji responded, although the rest never got back to Zveare, who was forced to report the issues through other channels, such as the vendors who developed the systems.</p>
+<p>Ethio-CERT was one of the teams that never responded, but by contrast, the vendor of its e-visa portal, Ethiopian Airlines, responded in one minute via LinkedIn. It took four months to remediate the vulnerabilities in this case, though, Zveare said.</p>
+<p>The researcher also criticized Fiji's CERT for not rolling out fixes until October 12, eight months after he made initial contact in February, although the team is new and underfunded, he said.</p>
+<p>Sri Lanka's contractor fixed the reported flaws within two days, while Zambia's vulnerable service was taken offline within three. Ghana's system was taken down more than two weeks after the initial report, following repeated attempts to reach the contractor.</p>
+<p>The affected systems held millions of passport, visa, and passenger records, Zveare said, although the number of unique individuals exposed is unclear. Some people, including Prince Harry and Bill Gates, appeared in multiple systems. ®</p>
+<p>Looks like a bad update is the cause rather than an AI-powered cyberattack</p>
+<p>Have you tried turning it off and on again? Allow two days for a reply</p>
+<p>PARTNER CONTENT: How to evaluate sovereign cloud infrastructure beyond certifications</p>
+<p>Rust in peace – Linux completely replaces its C Binder driver with a safer Rust version</p>
+<p>It might sting a bit. Let's pray they nobble the blockchain, though. Worth a trillion of anyone's capex</p>
+<p>Tech titans claim up to 2x uplift in performance through software optimization alone. Up to 4x the perf on latest gen Vera Rubin GPUs</p>
+<p>Tech titans claim up to 2x uplift in performance through software optimization alone. Up to 4x the perf on latest gen Vera Rubin GPUs</p>
+<p>Biotech CEO tries to prove Claude is sabotaging his code, a charge Anthropic denies</p>
+<p>Academic researchers say the prevalence of benchmark gag clauses has surged</p>
+<p>AI agent helps intruder raid a logistics firm and two insurers in 5 days</p>
+<p>Another competing standard? More like the IEEE of agentic AI</p>
+<p>PLUS: MH 370 search resumes; Chinese and Korean AI chips challenge; and more</p>
+<p>New limits on AI-assisted cryptanalysis hinder legitimate security research, signatories say in open letter</p>
+<p>'One of the most dangerous vulnerabilities I’ve seen in my career,' ThreatLocker CEO tells The Reg</p>
+<p>Repo slinger softens prompt language but leaves admins without an opt-out</p>
+<p>Jamie Raskin tears into director Kash Patel for litany of failures related to cybersecurity and broader conduct</p>
+<p>Maybe threats, tariffs, and capricious policies aren't great for business</p>
+<p>Creator turns to coding assistants as AI-generated bug reports swamp small team</p>
+<p>Claude and kin lend a hand to computing's more unconventional projects</p>
+<p>New contribution policy bars chatbot credits in commits, while downstream Nura maintains its ban</p>
+<p>Commercial reality pushes for signed, sealed kernels and more</p>
+<p>Scott Hanselman's open source Calendar and People alternatives offer somewhere to go after December 16 retirement</p>
+<p>Contact usAdvertise with usWho we areNewsletter</p>
+<p>The Next PlatformDevClassBlocks and FilesSituation Publishing</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://belkadan.com/blog/2026/12/realloc/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.theregister.com/security/2026/12/11/vip-passports-exposed-by-swiss-cheese-border-security/5316083" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
