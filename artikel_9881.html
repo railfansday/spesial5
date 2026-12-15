@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MediaTek mt_wifi AP driver: WPA2/WPA3 authentication bypass, SAE key recovery, pre-auth DoS, and more</title>
+    <title>Optimizing Top-K Per Group Queries in Apache DataFusion</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9881.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,40 +15,141 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>MediaTek mt_wifi AP driver: WPA2/WPA3 authentication bypass, SAE key recovery, pre-auth DoS, and more</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-14</p>
+        <h1>Optimizing Top-K Per Group Queries in Apache DataFusion</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-15</p>
         
         <div class="article-body">
             
             
             
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Powered by blists - more mailing lists
-
-Please check out the
-
-Open Source Software Security Wiki, which is counterpart to this
-mailing list.
-
-Confused about mailing lists and their use?
-Read about mailing lists on Wikipedia
-and check out these
-guidelines on proper formatting of your messages.</p>
-<p>Please check out the
-
-Open Source Software Security Wiki, which is counterpart to this
-mailing list.
-
-Confused about mailing lists and their use?
-Read about mailing lists on Wikipedia
-and check out these
-guidelines on proper formatting of your messages.</p>
-<p>Confused about mailing lists and their use?
-Read about mailing lists on Wikipedia
-and check out these
-guidelines on proper formatting of your messages.</p>
+                <p>Posted on: Fri 11 December 2026 by Vadim Lazuk, Andrew Lamb (InfluxData)</p>
+<p>On a 10-million-row benchmark, DataFusion's partitioned Top-K operator found
+the top two rows per group 3.08Ã to 5.32Ã faster than the sort-based plan.
+Benchmark results from PR #27197</p>
+<p>Figure 1. Speedup for Top-K queries using ROW_NUMBER()
+as the number of window partitions grows from 100 to 100,000.
+See the performance section for more details.</p>
+<p>To answer a query like âfind the three highest-revenue products in each category,â
+the engine must rank the rows within each category and
+return the top three rows in each category, discarding the rest. In SQL,
+this can be written using the ROW_NUMBER() window function and a
+filter:</p>
+<p>For example, the table shows which rows the filter keeps for two window
+partitions, category = 'books' and category = 'magazines'.</p>
+<p>A key observation is that only the top 3 rows for each window partition are
+needed. Quickly deciding which rows to
+discard, similarly to the Top-K optimization, can significantly improve
+performance for such queries.</p>
+<p>DataFusion optimizes sort-based window functions
+using techniques described in Cao et al. (VLDB 2012) for
+sort elimination and Leis et al. (VLDB 2015, Â§3.3)
+for inter-partition parallelism.
+The data is first repartitioned by hashing the PARTITION BY
+keys, so all rows for a given window partition reach the same execution partition.1
+Each execution partition independently sorts its rows by the
+PARTITION BY keys followed by the ORDER BY keys2
+and then evaluates the window function within each window partition.</p>
+<p>The plan for the query above is shown below.</p>
+<p>Figure 2. The plan uses RepartitionExec to hash the rows by category into
+execution partitions. These can sort their rows in parallel by
+(category ASC, revenue DESC), so the rows for each category are grouped
+together and ordered by descending revenue. ROW_NUMBER() starts at
+1 for each category, and the filter keeps its first three rows.</p>
+<p>Many operators in this plan do work that is discarded:</p>
+<p>So for example, if the input has N = 10 million rows, 1,000 window partitions, and
+K = 3, the plan sorts and numbers 10 million rows but keeps only 3,000.3</p>
+<p>While wasteful for this example, the generic plan works for arbitrary sort based window functions and performs well as it
+1) reuses DataFusion's fast concurrent repartitioning and sorting
+2) avoids sorting entirely with pre-sorted inputs as
+   described in a previous post, and
+3) works for arbitrary sized inputs thanks to external sort.</p>
+<p>To speed up this type of query, DataFusion now includes a specialized operator called
+PartitionedTopKExec. With the new operator, the plan becomes:</p>
+<p>Figure 3: The optimized plan first reads and repartitions the unsorted data 
+and then feeds it directly into PartitionedTopKExec which internally
+keeps track of surviving rows in each window partition, 
+assigning row numbers as it generates output (#26133).4</p>
+<p>The input for our example might arrive with the 10,000 books interleaved
+with magazine sales as follows:</p>
+<p>The PartitionedTopKExec operator uses a heap to track the current top values
+for each window partition:</p>
+<p>Figure 4 Keeping the books heap updated as unsorted rows arrive. 
+The heap starts with the
+values 100, 200, and 250. When 300 arrives, the smallest current
+value (100) is evicted. When the next value (150), arrives, it is discarded
+because it is smaller than the current root (200). Once the input is exhausted, the
+operator emits the book revenues and row_number in descending order: 300
+(rn = 1), 250 (rn = 2), and 200 (rn = 3). Note the magazines heap is
+updated in the same way.</p>
+<p>If you appreciate more formal analysis, you will recognize this approach is
+significantly better from an algorithmic complexity perspective:5</p>
+<p>This optimization is enabled by default in DataFusion 57.8
+You can enable it in versions 55 and 56 with the following setting:</p>
+<p>The optimization applies when the ranking function is ROW_NUMBER, RANK, or
+DENSE_RANK, the window has a PARTITION BY clause, and the filter compares
+the rank column to an integer literal.9
+Other window queries continue to use the
+default sort-based plan.</p>
+<p>We measured the performance improvement using DataFusionâs modified H2O window
+benchmark. Each query uses ROW_NUMBER() to find the two largest v2 values
+per group in 10 million row Parquet input file. With the optimization enabled,
+performance is better in all cases. Note that the results for RANK() and
+DENSE_RANK() are similar.</p>
+<p>Table 1. Median runtimes for ROW_NUMBER() queries over five runs on an
+M4 Max with the optimization disabled and enabled. See the benchmark SQL
+and results from PR #27197 for details.</p>
+<p>This feature was largely implemented by @SubhamSinghal across a long series of
+PRs, with reviews from @2010YOUY01 and @kosiew. @jayzhan211 drove
+the memory optimizations, and further contributions came from
+@saadtajwar, @stuhood, @viirya, and @zhuqi-lucas.</p>
+<p>The original feature request was filed in 2023 (#6899), and we have collected a
+list of further Top-K optimizations for window partitions 
+to work on.
+If you want to help, try running your queries on DataFusion 56 using
+datafusion.optimizer.enable_window_topn = true and tell us how it goes. If you
+see a regression, please report it.</p>
+<p>As always, we invite you to learn more by visiting the DataFusion project page, and join the
+conversation on GitHub or
+Slack or Discord.</p>
+<p>This example illustrates how DataFusion parallelizes the evaluation of arbitrary
+window functions. In this plan, RepartitionExec hashes the 100 categories into 16
+execution partitions. Each execution partition sorts its own rows and evaluates
+ROW_NUMBER() separately for each window partition it contains.</p>
+<p>Read the resulting plan from bottom to top.</p>
+<p>Using the same setup as in Appendix 1, enable the optimization and rerun the
+same EXPLAIN query.</p>
+<p>1 Database systems group, partition, and
+shard data for different purposes, so overlap in terminology is almost inevitable.
+In this post, we use the term window partition to mean the set of rows with the same SQL PARTITION BY values.
+In our example, all books form one window partition and all magazines form another.
+We use the term execution partition to mean a stream of data that a DataFusion operator can
+process independently. The target_partitions setting
+controls how many execution partitions DataFusion aims to use. For example,
+on a 16-core machine, the default target is 16 execution partitions.</p>
+<p>2 When a query has multiple window
+functions, the planner finds the minimum number of sort operations
+required, including recognizing when one window's sort key is a prefix of another's
+to reuse the same ordering.</p>
+<p>3 In this post, we use N
+to mean the number of input rows, P the number of window partitions,
+and K the number of rows requested per window partition (3 in the example query).</p>
+<p>4 The new operator can be used for
+ROW_NUMBER, RANK, and DENSE_RANK, though the bookkeeping for each differs
+slightly.</p>
+<p>5 However, as in any database system, turning a
+better algorithm into faster queries takes careful engineering.</p>
+<p>6 An in-memory sort keeps all N input rows.</p>
+<p>7 For ROW_NUMBER(), the operator retains
+up to K rows for each of the P window partitions.</p>
+<p>8 In DataFusion 55 and 56, the
+optimization is off by default because it may be slower for some queries.</p>
+<p>9 The optimizer rule in
+window_topn.rs defines the exact conditions for this optimization.</p>
+<p>Copyright 2026, The Apache Software Foundation, Licensed under the Apache License, Version 2.0.
+          Apache® and the Apache logo are trademarks of The Apache Software Foundation.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://www.openwall.com/lists/oss-security/2026/12/12/5" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://datafusion.apache.org/blog/2026/12/11/topk-per-partition/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

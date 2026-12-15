@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Token Pooling-Aware Training for Multi-Vector Embedding Models</title>
+    <title>Welcome Qwen 4: Cutting-edge intelligence on-device</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9796.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,74 +15,80 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Token Pooling-Aware Training for Multi-Vector Embedding Models</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-14</p>
+        <h1>Welcome Qwen 4: Cutting-edge intelligence on-device</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-15</p>
         
         <div class="article-body">
-            <img src="https://huggingface.co/blog/assets/train-sentence-transformers/st-hf-thumbnail.png" alt="Token Pooling-Aware Training for Multi-Vector Embedding Models" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://huggingface.co/blog/assets/qwen4/thumbnail.png" alt="Welcome Qwen 4: Cutting-edge intelligence on-device" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://huggingface.co/blog/assets/train-sentence-transformers/st-hf-thumbnail.png" alt="Token Pooling-Aware Training for Multi-Vector Embedding Models" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://huggingface.co/blog/assets/qwen4/thumbnail.png" alt="Welcome Qwen 4: Cutting-edge intelligence on-device" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Multi-vector embedding models give each query token its own opportunity to find a match in a document. This makes them wonderfully expressive for search, but those document vectors add up quickly. A corpus with millions of documents can contain hundreds of millions of vectors!</p>
-<p>Token pooling makes these representations smaller by merging similar token vectors. The more aggressively I compress them, however, the easier it becomes to lose something useful. Pooling-aware training teaches the encoder to preserve the information that matters when its vectors are merged, helping you retrieve better from the same storage budget.</p>
-<p>In this post, I'll explain how pooling works, train a model for compressed retrieval with Sentence Transformers, and explore the resulting quality and storage tradeoff. With pool_factor=4, my normally trained model retains 94.6% of its unpooled NanoBEIR nDCG@10, with a 4x reduction in document vectors. Token pooling-aware training raises that retention to 97.8% at the same storage budget! Let's see how.</p>
-<p>This post builds on pooling-aware training studied in Stefan Josef's Learn to Pool and LightOn's pooling regularization study, which also explores targeted training and adaptive budgets. Here, I'll focus on understanding the method and putting it to work with a short, reproducible Sentence Transformers example.</p>
-<p>Pooling-aware training improves retrieval quality at the same vector budget. Details below.</p>
-<p>A single-vector embedding model compresses an entire document into one vector. Multi-vector models such as ColBERT instead keep a collection of contextual token vectors, allowing different parts of a query to match different parts of a document.</p>
-<p>For example, a query about a laptop with a long battery life can find evidence about the laptop in one part of a document and battery endurance in another. With MaxSim scoring, each query vector selects its best matching document vector, and those scores are added together:</p>
-<p>MaxSim⁡(Q,D)=∑q∈Qmax⁡d∈Dq⊤d
-\operatorname{MaxSim}(Q, D) = \sum_{q \in Q} \max_{d \in D} q^\top d
-MaxSim(Q,D)=q∈Q∑​d∈Dmax​q⊤d</p>
-<p>Even with the 2-bit or 4-bit residual quantization supported by Fast-PLAID, storing hundreds of vectors per document adds up. At 4 bits per residual coordinate, 200 vectors of 128 dimensions require 12.8 KB of quantized residuals per document, or 12.8 GB across a million documents. Pooling each document to 50 vectors reduces that to 3.2 GB, at the same dimensionality and precision.</p>
-<p>The useful observation is that many document vectors can be similar. Several tokens might describe closely related concepts, creating an opportunity to represent them together.</p>
-<p>HierarchicalTokenPooling groups similar token embeddings using Ward hierarchical clustering. Starting with one group per token vector, it repeatedly merges the two groups that cause the smallest increase in how spread out the vectors are within their groups. This spread is measured by the sum of squared distances from each vector to its group's mean, so Ward's method favors compact groups of similar vectors.</p>
-<p>These merges build a hierarchy of progressively larger groups, letting us choose a level of compression that fits our budget. We then represent each group by its mean and normalize the resulting vectors again, ready for MaxSim scoring.</p>
-<p>You can make compression proportional to document length:</p>
-<p>With pool_factor=4, documents retain approximately one quarter of their original vectors, so longer documents can keep proportionally more capacity. By default, the first token is protected from merging and pooling applies only to document embeddings, leaving query embeddings unchanged.</p>
-<p>HierarchicalTokenPooling offers three alternative controls:</p>
-<p>This distinction matters when document lengths vary. With pool_factor=4, a longer document can retain approximately one quarter of its vectors, allowing its representation to grow with its content. With distance_threshold, the vector count can grow when more distinct embeddings need to be preserved.</p>
-<p>Adaptive pooling uses a shared distance threshold to merge similar embeddings more aggressively while preserving more vectors for documents with distinct content. It can be used with any multi-vector model, including one trained without a pooling-aware objective.</p>
-<p>Rather than choosing a threshold manually, you can calibrate it for a target average vector count. Given a representative sample of your corpus in calibration_documents:</p>
-<p>Calibration only needs document embeddings and returns a threshold you can reuse when indexing. The target is an average, so individual documents can receive more or fewer than 16 vectors. The achieved average can also change on another corpus.</p>
-<p>Pooling can already be useful on an ordinary multi-vector model. The difficulty appears when a document contains a distinction that matters for retrieval, but merging its vectors makes that distinction harder to recover. The original training objective never required the model to work with these compressed representations. But, you can teach it to do exactly that.</p>
-<p>If you've used Matryoshka embeddings, the training principle will feel familiar. Matryoshka applies a retrieval objective at several embedding widths, teaching smaller prefixes to remain useful. Pooling-aware training applies the objective to representations with fewer token vectors.</p>
-<p>For my example, each training batch contributes two losses:</p>
-<p>L=12Lunpooled+12Lpooled
-\mathcal{L} = \tfrac{1}{2}\mathcal{L}_{\mathrm{unpooled}} + \tfrac{1}{2}\mathcal{L}_{\mathrm{pooled}}
-L=21​Lunpooled​+21​Lpooled​</p>
-<p>The first term teaches the model to retrieve with its full representations. The second teaches it to arrange its token embeddings so that useful matches survive pooling. Both objectives update the same encoder, giving it feedback about retrieval before and after compression.</p>
-<p>Ward clustering makes discrete decisions about which tokens belong together. During training, HierarchicalTokenPooling uses a straight-through estimator to pass gradients from pooled vectors back to their member tokens, without differentiating the cluster assignments. The encoder can then learn from retrieval errors made with its pooled representations.</p>
-<p>MultiVectorTokenPoolingLoss wraps an existing multi-vector retrieval loss and applies it using your chosen poolers:</p>
-<p>CachedMultiVectorMultipleNegativesRankingLoss supplies the retrieval objective. It teaches each query to score its relevant document above the negative documents in the batch. By default, it uses model.similarity, using the model's similarity setting (MaxSim in this example) and kernel settings. A model configured with similarity_fn_name="meanmaxsim" would also use MeanMaxSim during training.</p>
-<p>Gradient caching allows the encoder to process small mini-batches while retaining a larger set of in-batch negatives. My training script uses mini-batches of 64 with a training batch size of 256.</p>
-<p>MultiVectorTokenPoolingLoss adds the compression objective. Here, None means that one variant uses the original embeddings, while pooling supplies the factor-4 variant. The two weights average their losses. Pooling variants reuse the computed token embeddings, so each additional pooler adds clustering and scoring work without requiring a separate encoder pass for that variant.</p>
-<p>The poolers can also be custom BaseTokenPooling implementations that preserve gradients through their input embeddings. You can adapt the training objective to the representation you want to deploy.</p>
-<p>Replace the factor-4 pooler with your chosen deployment configuration, or include several poolers and choose weights for their losses.</p>
-<p>The complete training script includes the dataset, trainer, validation loss, and small retrieval evaluations during training. From a checkout of the repository, run both variants locally with uv:</p>
-<p>The script declares its training and kernel dependencies, so uv installs them for you. Compatible kernels are enabled automatically.</p>
-<p>You can also train on a cloud GPU with Hugging Face Jobs. Install the CLI and log in with a token that can run Jobs and upload models:</p>
-<p>This runs the pooling-aware variant on an A10G GPU with a four-hour time limit. Passing HF_TOKEN as a secret lets the script upload the trained model to your Hub account when training finishes. To run the ordinary-loss baseline as well, repeat the command with --baseline after the script URL.</p>
-<p>You can accelerate MaxSim scoring, Ward clustering, and supported backbone operations with kernels. Install the training and kernel dependencies:</p>
-<p>In the training example above, replace the model and pooler initialization before constructing the loss:</p>
-<p>Hierarchical poolers inherit the model's kernel settings by default, so you only need to enable kernels on the model.</p>
-<p>Sentence Transformers selects compatible kernels for your setup and uses the existing implementation wherever a replacement isn't available. For example, the default MaxSim kernel scores queries against documents without building the full token similarity matrix in memory, but it does require CUDA and Triton.</p>
-<p>The default Ward clustering kernel considerably speeds up hierarchical clustering by running on CUDA instead of the CPU. We're talking about 30-150x faster than SciPy depending on the setting.</p>
-<p>Let's load the pooling-aware model and retrieve with compressed document embeddings. Kernel settings aren't saved with the model, so add use_kernels=True when loading if you'd like to use them for inference too:</p>
-<p>The pooler compresses the document embeddings after the encoder's forward pipeline, reducing the total from 58 vectors to 16 while leaving query embeddings unchanged. Mars still receives the highest similarity score, followed by Jupiter and Venus, so the ranking is preserved despite storing far fewer document vectors.</p>
-<p>You can change pool_factor at inference to explore a different storage budget with the same trained model. For repeated use, you can also pass token_pooling=pooling when initializing MultiVectorEncoder to make it the runtime default. The pooler's tasks still control which inputs are compressed (e.g. only documents).</p>
-<p>To investigate, I trained two models from answerdotai/ModernBERT-base, each with a fresh 128-dimensional token projection:</p>
-<p>Both runs use one epoch over the same 120,000 MS MARCO triplets, seed 42, and matching initialization and optimization settings. The training token cap is 300, and short queries are expanded to at least 32 token positions to provide additional contextual query vectors. Only the loss differs between the two experiments, and I didn't run a hyperparameter search.</p>
-<p>I evaluated both models on NanoBEIR@13, reporting mean nDCG@10 (%). The figure compares ordinary and pooling-aware training with pool factors of 2, 3, 4, and 6, alongside unpooled retrieval. The table also includes fixed caps and adaptive thresholds, showing how the training benefits transfer to other pooling settings.</p>
-<p>For adaptive pooling, I calibrated a separate threshold for each encoder and NanoBEIR corpus, using its unpooled document embeddings to match the average vector counts under caps of 64, 32, and 16. Short documents bring those averages below their respective caps.</p>
-<p>At the trained pool_factor=4, nDCG@10 improves from 49.03 to 51.23, while storing 74.8% fewer document vectors than unpooled retrieval. This increases score retention from 94.6% to 97.8%, where retention is the pooled mean nDCG@10 divided by each model's own unpooled mean. Unpooled retrieval also improves, from 51.84 to 52.39.</p>
-<p>The gains extend to fixed caps and adaptive pooling, even though training used only the full representation and proportional pooling. At an average of 29.58 vectors per document, adaptive pooling retains 97.3% of the pooling-aware model's unpooled score while storing 84.7% fewer document vectors. The normally trained model retains 93.3% at the same budget.</p>
-<p>If index size is your main concern, I would reach for these options in this order:</p>
-<p>If the model's default dimensionality is larger than 128, I would consider Matryoshka truncation and fine-tuning earlier as well. These approaches can be combined, so evaluate the resulting index size and retrieval quality with your search engine and corpus.</p>
-<p>MultiVectorMatryoshkaLoss trains token embeddings to remain useful after truncation. You can wrap it with MultiVectorTokenPoolingLoss to train for both smaller dimensions and fewer document vectors, reusing the encoder's embeddings across the compression settings.</p>
-<p>Try the complete training example, choose a budget that matters for your application, and compare it with a matched ordinary-loss run. The accompanying evaluation script measures unpooled retrieval, caps of 64, 32, 16, 8, and 4 vectors, and pool factors of 2 through 6, so you can plot the quality and storage tradeoff for your own model.</p>
-<p>With a few extra lines in the training objective, a smaller document representation becomes something the model actively learns to use. That opens up an exciting amount of room to make multi-vector retrieval more practical!</p>
+                <p>Qwen4-35B-A3B by the Alibaba Qwen Team is out on Hugging Face!</p>
+<p>Following the architectural preview in Qwen3.8-Flash-Next, Qwen4-35B-A3B brings Qwen's full next-generation hybrid design into production. It is a natively multimodal Mixture-of-Experts (MoE) model with ~35B main parameters and ~3.8B active parameters per token and ~20.5B Per-Layer N-gram Embedding (PLE) parameters (~56B total). It supports native text, image, and video inputs, a 1M token context window, and is licensed under Apache-2.0.</p>
+<p>We collaborated with the Qwen Team to ship day-0 support across transformers, llama.cpp, Llama App, vLLM, SGLang, MLX, Inference Providers, and Inference Endpoints. This post walks through the salient features of the architecture, how to run it, and how to fine-tune it for your own tasks.</p>
+<p>Qwen4-35B-A3B is a multimodal mixture-of-experts model with 1M-token context window. The text decoder repeats the same four-layer pattern ten times. The first three layers use Gated DeltaNet, which updates a fixed-size memory as it reads each token. The fourth uses Qwen Sparse Attention (QSA), which lets the current token look back at individual tokens from anywhere in the context. To decide where to look, a small indexer groups tokens in groups of four tokens and averages their keys. For each query, it picks up to 512 groups. The attention layer then reads the individual tokens in those groups, plus any tokens in the last unfinished group. That gives it up to 2,048 selected tokens and at most three more at the end.</p>
+<p>Qwen4-35B-A3B also changes how information moves between layers. Each token starts with four copies of its 2,048-dimensional embedding. These become four residual streams. Before each attention or MoE block, learned gates mix the streams into a single input. The eight selected experts and the shared expert process that input and produce one combined output. Each stream then adds a scaled copy of that same output to its own state. A learned gate sets the scale separately for each stream.One of the biggest pieces of the model sits in the second decoder layer. This layer has a per-layer embedding table (PLE), which consists of 20.5B parameters. Each token reads just 16 rows of the PLE table. Eight lookups encode the last two tokens and the other eight lookups encode the last three tokens (the current token and two tokens immediately before that). The layer joins those 16 embeddings into one, gates their contribution to each residual stream, and uses a short convolution to mix in nearby patterns.</p>
+<p>The model employs a vision transformer to encode images and video. The ViT reads images into 16 × 16 patches and merges each 2 × 2 group of spatial patches into one visual token, which is passed to the text decoder. For video, the processor samples 2 frames per second and groups consecutive sampled frames into pairs. The vision transformer then lets every patch attend to every other patch within that frame pair.</p>
+<p>Qwen team has published the model benchmarks in the model card, we have picked community favorites across different tasks below. Qwen4-35B-A3B punches way above its size and class across various benchmarks. For example, it is comparable to the much larger Qwen 3.8 Flash Next, or even better in some tasks.</p>
+<p>Qwen4-35B-A3B ships with day-0 support in transformers, llama.cpp, vLLM, SGLang, Inference Providers, and Inference Endpoints.</p>
+<p>The quickest way to run the model is the any-to-any pipeline:</p>
+<p>Going one level lower, you can load the model and processor with the auto classes,  AutoModelForMultimodalLM and AutoProcessor. You can control reasoning effort directly, it takes four values ("xhigh", "high", "low", or "off”) and defaults to high if no value is provided.</p>
+<p>In the following sections we will showcase how to run inference on different modalities. A common setup for all the sections will be to load the model and the processor.</p>
+<p>To run inference with image and text you can simply add images to the messages and pass them to apply_chat_template.</p>
+<p>Similarly, you can also add videos to the messages and pass them to apply_chat_template. Note that you need to have torchcodec and ffmpeg installed.</p>
+<p>We can also provide tools that the model can use to solve the request. This is how you would do it.</p>
+<p>Qwen4-35B-A3B comes with day-0 llama.cpp and Llama App support. We ship 3 quantized versions to the Hub, specifically Q4_K_M 4-bit, Q6_K 6-bit and Q8_0 8-bit. You can find them in this GGUF repository.</p>
+<p>MTP speculative decoding is supported out of the box. You simply need to enable it using the --spec-type and --spec-draft-n-max options. We got great results using 3 draft tokens: generation speed increased 22% on an Apple Silicon M5 with the Q4 quant.</p>
+<p>Qwen4-35B-A3B runs on Apple Silicon with oMLX and mlx-lm.</p>
+<p>oMLX uses custom Metal kernels for QSA and the gated residual. It also supports image input, MTP and PLE offloading to SSD, with oQ quants optimized for oMLX and mlx-lm.</p>
+<p>mlx-lm support for the language model is on its way to the official repository. Pass --chat-template-config '{"reasoning_effort": "low"}' to change the reasoning effort.</p>
+<p>Qwen4-35B-A3B runs on vLLM and SGLang with their dedicated qwen4 images. The recipes below serve the BF16 checkpoint on a single NVIDIA H200 141GB, with MTP speculative decoding (2 draft tokens), and with tool calling and reasoning enabled. For more recipes, check the vLLM docs and the SGLang docs.</p>
+<p>In our benchmarks with this setup, a single request generates ~330 tokens per second (~90 ms to first token), and the server sustains ~2,660 output tokens per second across 64 concurrent requests.</p>
+<p>In our benchmarks with this setup, a single request generates ~260 tokens per second (~80 ms to first token), and the server sustains ~2,180 output tokens per second across 64 concurrent requests.</p>
+<p>Both servers expose an OpenAI-compatible API, so you can send Chat Completions requests with text, image, or video inputs, and adjust the reasoning effort (xhigh, high, low, or off) via chat_template_kwargs (use port 30000 for SGLang):</p>
+<p>Use the Qwen4 harness-adapter recipe to train a model that triages security alerts and cites the evidence behind each decision.</p>
+<p>We will use AsyncGRPOTrainer in TRL to train Qwen4-35B-A3B to label vulnerabilities and cite evidence from the code base.</p>
+<p>First, we send a case to Qwen4. Give it a sanitized alert and its evidence records. For example, in a case with repeated sign-in failures and incomplete device data, the analyst’s expected reply might be to escalate and cite events like “A17”.</p>
+<p>Next, we sample and score replies. vLLM samples several replies for the same alert. Each reply earns a reward of 1 when its triage label and citations match the analyst’s criteria, and 0 otherwise.</p>
+<p>Then we update the adapter. TRL’s asynchronous GRPO trainer uses the relative rewards within each group of replies to update the LoRA adapter.</p>
+<p>Finally, we evaluate held-out incidents. Give the base model and saved adapters the same cases and decoding settings. Compare triage label accuracy, citation accuracy, and missed escalations.</p>
+<p>Use a two-GPU Job and a CUDA image with the trainer, vLLM, and the triage verifier. The bucket has a script that runs vLLM on one GPU and training on the other.</p>
+<p>Sign in with hf auth login, then replace <your-org> with the namespace of your writable triage-runs bucket. Jobs mounts the model and triage dataset as inputs and the bucket for rewards and checkpoints.</p>
+<p>Use hf jobs logs JOB_ID to follow training and retrieve the saved checkpoints from the bucket.</p>
+<p>Each point shows the mean reward of the training rollouts scored at that logging step. The verifier rewards successful outcomes and adds a small bonus for using fewer tool calls. Use the held-out CyberDefense Bench results to help choose which checkpoint to keep.</p>
+<p>On the same 12 held-out CyberDefense Bench tasks, the base model passed 4/12, the update-50 adapter passed 6/12, and the update-100 adapter passed 3/12. The earlier checkpoint performed best on this sample, even as the overall training reward trended upward.</p>
+<p>If you train your own adapter, share it on the hub!</p>
+<p>We used Qwen4-35B-A3B with the Pi coding agent and paired it with some skills to see what it can do zero-shot.</p>
+<p>All the html files and videos can be found here.</p>
+<p>We asked Qwen to make an introduction video to a speculative decoding benchmarking tool we developed. It picked up frontend design skills from Google and web animation skills from Vercel and built an introductory video you can find below.</p>
+<p>We asked Qwen4-35B-A3B make a presentation with just this prompt “make an educational slide deck on how llama app and llama.cpp relates to each other, here's the docs  use the similar branding on the website for the slide deck”</p>
+<p>Qwen picked up the frontend-slides skill and asked us follow-up questions about density and audience, we asked it to build a slide deck for developers with high information density and it built the below slide deck.</p>
+<p>We asked Qwen4-35B-A3B to generate a scenery of a cinematic flight over mountains and clouds with no skills. You can find the prompt in the traces.</p>
+<p>Qwen4-35B-A3B can be deployed on Amazon SageMaker AI with the Hugging Face vLLM container for SageMaker (public.ecr.aws/huggingface/huggingface/hubcap:vllm-qwen4), which reads the vLLM arguments from SM_VLLM_* environment variables. As SageMaker AI only pulls images from a private Amazon ECR repository, create a pull through cache rule for Amazon ECR Public (once per region), and cache the image in your account:</p>
+<p>Caching the image takes a few minutes, and requires permissions to create Amazon ECR repositories and pull through cache rules.</p>
+<p>The recipe below serves the FP8 checkpoint on an ml.p5.4xlarge instance (1 x NVIDIA H100 80GB), with LMCache disabled as the hybrid attention layers of Qwen4-35B-A3B aren't supported by it:</p>
+<p>You can deploy Qwen4-35B-A3B on Gemini Enterprise Agent Platform (formerly Vertex AI) with the Hugging Face vLLM container for Google Cloud. The recipe below runs the vLLM setup above on an a3-highgpu-2g instance (2 x NVIDIA H100 80GB).</p>
+<p>Once deployed, send OpenAI-compatible requests to the dedicated endpoint:</p>
+<p>When you're done, delete the resources with endpoint.delete(force=True) and model.delete() to stop paying for the instance.</p>
+<p>Both Qwen4-35B-A3B and Qwen4-35B-A3B-FP8 are available in the Inference Endpoints Catalog, so you can deploy either with a tested vLLM recipe on 1 x NVIDIA H200 141GB with the hf CLI:</p>
+<p>To deploy the FP8 checkpoint instead, use --repo Qwen/Qwen4-35B-A3B-FP8. Run hf endpoints catalog ls to list the other recipes, such as 2 x NVIDIA H200 141GB, and deploy one with --recipe. Once the endpoint is running, send OpenAI-compatible requests to it:</p>
+<p>When you're done, delete the endpoint with hf endpoints delete qwen4-35b-a3b.</p>
+<p>Qwen4-35B-A3B is available on the Dell Enterprise Hub, with optimized recipes for Dell AI Servers. Note that unlike the options above, this is an on-premises deployment rather than a managed cloud offering, so you need to own or have access to a Dell AI Server. To deploy it, install the dell-ai CLI:</p>
+<p>And use it to deploy Qwen4-35B-A3B on e.g., a Dell PowerEdge XE9680 with NVIDIA H200:</p>
+<p>We are very glad to partner with the Qwen team to ship Qwen4-35B-A3B, a high-quality mid-sized model for local setups. We are excited to see what you can do with it, give it a try and let us know what you think in the comments!</p>
+<p>Great job Qwen team! Really excited to start using this</p>
+<p>Qwen team goated for good open weight models 🔥</p>
+<p>I really appreciate the comparison with 27B and  inkling as well. Great work a lot of people including myself have been very excited about this.</p>
+<p>Good job! didn't tested it yet. But thanks Qwen and all of you for making local AI with frequent update affordable. 35B A3B was missing.</p>
+<p>im running it on 3x rx580!!!even on that old hardware it gives me 15~25 tok/s (25 on html code + mtp) and 180pp tok/s!</p>
+<p>more than 160k context easily and with 4th card it can go much higher!</p>
+<p>Right after Qwen 4 was released on Friday, I started testing it and was surprised by how great it works. The new Qwen 4 UD-IQ3_S  GGUF from Unsloth can push up to 60 t/s with RTX 3060 12GB/32GB DDR4, even with vision/image recognition enabled.</p>
+<p>Because of this, I can easily take my previous landing pages, take a screenshot, and Qwen 4 generates a working version of the website within a few minutes. And the best part? When I ask it for a specific tweak, it modifies only what I asked for and leaves the rest of the code untouched. This is something most YouTube reviewers don't mention, as they usually aren't coders who truly understand how web design works under the hood.</p>
+<p>Those who know web design terminology, understand HTML, JS, and CSS structure, and have an eye for design have a massive advantage here. For them, Qwen 4 is an amazing creative assistant. It's now my main workhorse for a wide range of tasks—not just web design, but also copywriting and tweaking prompts for ComfyUI.</p>
+<p>So if you're into this kind of experimenting, I'll be gradually posting more videos with practical demos on my YouTube channels.</p>
+<p>https://www.youtube.com/@ComfyUIPlayground</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://huggingface.co/blog/token-pooling" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://huggingface.co/blog/qwen4" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

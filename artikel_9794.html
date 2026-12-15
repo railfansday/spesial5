@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>We can do better than realloc</title>
+    <title>What Is Predict.fun (PREDICT)? Inside the Yield-Bearing Prediction Market Built on BNB Chain</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9794.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,56 +15,86 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>We can do better than realloc</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-14</p>
+        <h1>What Is Predict.fun (PREDICT)? Inside the Yield-Bearing Prediction Market Built on BNB Chain</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-15</p>
         
         <div class="article-body">
-            <img src="https://belkadan.com/blog/images/logo-large" alt="We can do better than realloc" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://hackernoon.imgix.net/images/InxBRjRIs6M1kdhuWcyNHiiUrxm1-qr93b7l.png" alt="What Is Predict.fun (PREDICT)? Inside the Yield-Bearing Prediction Market Built on BNB Chain" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://belkadan.com/blog/images/logo-large" alt="We can do better than realloc" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://hackernoon.imgix.net/images/InxBRjRIs6M1kdhuWcyNHiiUrxm1-qr93b7l.png" alt="What Is Predict.fun (PREDICT)? Inside the Yield-Bearing Prediction Market Built on BNB Chain" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Every time I think realloc might be the answer, I look up its behavior and shake my head. Baking the memcpy into the semantics is just so, so bad. - Doug Gregor</p>
-<p>The C and POSIX standards define a few functions for managing heap-allocated memory.</p>
-<p>This is all you really need—well, actually, aligned_alloc and free are all you really need—but it leaves two possibilities on the table:</p>
-<p>To address this, C and POSIX also specify one additional function1:</p>
-<p>realloc does have a number of problems, several around various edge cases:</p>
-<p>But the bigger problem is that if you wanted to use malloc+memcpy+free, you could have just done that, likely with greater knowledge of how much you actually want to memcpy. The reason people want to use realloc is because of that optimization path, where the allocation is updated in-place. And that is a useful optimization in a lot of cases!</p>
-<p>This post was prompted by me griping about Rust’s recently-stabilized Allocator API and someone else asking “what’s wrong with realloc?” None of this is novel, just accumulated insight from others over years working on compilers and low-level libraries. It’s probably been written up before, even, but this is my version; if you find others, send them to me and I’ll link them.</p>
-<p>When resizing a vector (Rust Vec, Swift Array, Zig ArrayList), realloc’s behavior is pretty close to ideal. But that isn’t always true; as a simple example, expanding a hashtable requires moving the items around to the positions appropriate for the new table size. In this case, the “memcpy” part of the realloc slow path is wasted work! Not only are some of the entries in the hashtable unoccupied, but if you already have an in-place post-realloc adjustment algorithm available, it works just as well as a cross-allocation adjustment algorithm.2 So a hashtable expand would ideally look something like this:</p>
-<p>Now, you might say this is a micro-optimization, and you wouldn’t be wrong. But data structures are exactly where micro-optimizations can make a real difference. Still, if that doesn’t convince you, there is a correctness argument to be made as well.</p>
-<p>The other consequence of realloc formally doing a new allocation is that…the contents of the allocation are no longer at the same address! Which wouldn’t matter so much except that pointers exist. Expanding an existing allocation would mean that existing objects would keep their addresses, and that means pointers to them don’t need to be updated or recreated.</p>
-<p>Now, this still has to be used carefully. Extending an allocation in-place can fail (e.g. if there’s already something immediately following the existing allocation!), but whatever reason you originally had for wanting to expand the allocation didn’t go away. But what you do about it might be different; in a rope data structure, for example, failure to extend an existing allocation could mean adding a new link in the chain rather than replacing an existing one. For a C++ vector containing types that are non-trivial to move, reallocating the buffer in a new place requires that custom code be run to move the objects rather than memcpy. (The most common reason for this is that the object is self-referential, i.e. it has a pointer referring to something within its own bounds.) As is, realloc cannot be used with such types, dropping that fast path on the floor. Basically, by doing less, we can make stronger guarantees, which in turn makes the API suitable for a broader set of use cases.</p>
-<p>As I mentioned above, none of this is new. People have known that expand is a better API for a long time, and consequently a lot of them have done something about it!</p>
-<p>Unfortunately, it’s not in the C standard, though it was proposed back in 2004. It’s not in POSIX either, since there doesn’t quite seem to be a common interface for it. And it’s not in Rust’s Allocator API, though it may get added in the future. And every time I see it, it’s just a little more frustrating that it’s not there.</p>
-<p>For Rust, they’re worried about the current compiler assumptions:</p>
-<p>Notably, in-place growing and/or shrinking without invalidating preexisting pointers (i.e. actually changing the size of the allocation in the abstract machine) needs proper support from LLVM which may not happen in the near future.</p>
-<p>This does make me wonder whether Clang, an LLVM-based C compiler, is doing the correct thing when interacting with C code that uses the expand/resize functions above. (If any LLVM folks know where this is tracked, I’ll link it here.)</p>
-<p>In any case, there are years of discussion around allocators in Rust, and I did not find the precise place where the in-place APIs were removed from the proposal, which were there in the past. (Nor did I look very hard, nor do I want you to use an LLM to look for me.) Don’t go shout at the Rust folks about this; they at least left space for adding it in the future, since it can have a trivial default implementation (“failed to resize”). If you do want to get involved here, go ask—in a friendly way—if there’s a way to help in one of their usual channels. A possible reference: “Support realloc without copying?” in the wg-allocators space.</p>
-<p>For the C standard, the problem as I understand it is mostly inertia. Anything new added to C means more work for the people who make C stdlibs, even with the “trivial default implementation”. And since it’s not available everywhere, it can’t be framed as “standardizing existing practice”. But since it’s not in the standard, general-purpose libraries and portable programs can’t use it, and the desire for it is invisible!</p>
-<p>So, Apple and glibc and musl and tcmalloc folks, maybe try to get this into your libraries? Break the cycle! Cite a 1% speedup somewhere, I don’t care. And then complain if Clang and GCC don’t handle it correctly—for once MSVC should be ahead of the curve here.</p>
-<p>Thanks to Doug for letting me quote him, and to JeanHeyd Meneide / ThePhD and several others for past discussions on realloc.</p>
-<p>Technically there’s another common extension mentioned in POSIX, reallocarray. This does the same overflow-checking multiplication that calloc does but otherwise behaves like realloc.</p>
-<p>There are also new heap management functions in C23, free_sized and free_aligned_sized, which behave like free but may be implemented more efficiently with the size/alignment of the allocation available. free_sized_aligned can only be used with aligned_alloc and free_sized must not be used with aligned_alloc. These likewise are not so relevant to our story. ↩︎</p>
-<p>Technically a cross-allocation adjustment algorithm is accessing twice as much memory and thus may be accessing twice as many cache lines, thus resulting in slower behavior than in-place. Someone who’s a better micro-optimizer than me may therefore choose to use a different access pattern for in-place vs cross-allocation post-realloc hashtable adjustment. ↩︎</p>
-<p>This entry was posted on
-			December
-			12,
-			
-				2026
-				and is filed under
-				Technical.
-			
-			
-			
-				Tags:
-				
-					C, 
-				
-					Rust</p>
-<p>Copyright © 2007-2026 Jordan Rose
--dealloc is powered by Jekyll/Shadowbox</p>
+                <p>MEXC Learn is an educational platform that helps users understand crypto trading, blockchain basics, and Web3 concepts.</p>
+<p>MEXC Learn is an educational platform that helps users understand crypto trading, blockchain basics, and Web3 concepts.</p>
+<p>MEXC Learn is an educational platform that helps users understand crypto trading, blockchain basics, and Web3 concepts.</p>
+<p>Predict.fun is a blockchain-based prediction market platform built on BNB Chain that allows users to trade positions linked to the outcomes of future events. Its markets cover cryptocurrencies, sports, politics, and other real-world developments. By combining an order-book trading system with blockchain-based settlement, Predict.fun creates a financial environment in which market prices reflect participants’ expectations about future outcomes.</p>
+<p>One of Predict.fun’s distinguishing features is its yield-bearing collateral mechanism, which allows collateral committed to eligible prediction positions to generate variable interest while markets remain open. PREDICT is the token associated with the protocol, with a documented role in supporting its market-resolution mechanism. This guide explores how Predict.fun works, what differentiates it from conventional prediction markets, its token economics, and how users can access PREDICT on MEXC.</p>
+<p>Predict.fun is an on-chain prediction market designed to turn expectations about future events into tradable digital positions. Instead of trading the underlying assets directly, participants purchase and sell shares representing possible outcomes of a specific event.</p>
+<p>For example, a cryptocurrency prediction market may ask whether Bitcoin will reach a specified price by a certain date. Participants can trade YES or NO shares based on their assessment of the likelihood of that outcome. The prices of these shares fluctuate as new information becomes available and market participants adjust their expectations.</p>
+<p>Predict.fun extends this concept by integrating blockchain settlement, conditional outcome tokens, order-book trading, and yield-bearing collateral. Its infrastructure connects prediction markets with decentralized finance (DeFi), allowing certain forms of collateral to remain economically active while users hold open positions.</p>
+<p>The platform operates on BNB Chain, providing an environment where users can access multiple event categories through a common trading interface. However, the market prices of outcome shares represent collective expectations rather than guaranteed probabilities or independently verified forecasts.</p>
+<p>Predict.fun combines several technical components to support event-based markets, trading activity, outcome verification, and settlement.</p>
+<p>Predict.fun uses conditional tokens to represent possible outcomes of future events. In a binary market, participants can trade YES and NO shares, with each share reflecting a position on whether a specified condition will be met.</p>
+<p>For example, a YES share priced at $0.65 may indicate that market participants collectively assign an approximate 65% probability to the outcome, although liquidity, trading costs, and market sentiment can affect this interpretation.</p>
+<p>After the market is resolved, positions corresponding to the confirmed outcome can generally be redeemed for their applicable settlement value. Positions associated with an incorrect outcome may lose their entire value.</p>
+<p>The platform also supports multi-outcome markets. These allow participants to evaluate several mutually exclusive possibilities within a broader event rather than being limited to a single YES or NO question.</p>
+<p>Predict.fun combines an off-chain Central Limit Order Book (CLOB) with onchain smart contracts.</p>
+<p>The order book manages the matching of buy and sell orders, while blockchain-based contracts handle transaction execution and settlement. This hybrid architecture separates the order-matching process from the recording and settlement of digital positions.</p>
+<p>The platform uses a version of the Gnosis Conditional Tokens Framework to create, manage, combine, and redeem outcome tokens. This infrastructure allows market positions to be represented as blockchain-based assets.</p>
+<p>An important distinction is that Predict.fun is not entirely decentralized at every operational level. Its architecture includes off-chain components alongside onchain contracts, creating different technical and operational dependencies.</p>
+<p>Prediction markets require a reliable process for determining whether an event has occurred according to its predefined conditions.</p>
+<p>Predict.fun’s documentation describes the use of UMA’s Optimistic Oracle for general event resolution, alongside specialized price-data mechanisms for certain financial markets.</p>
+<p>The resolution process uses proposed outcomes and dispute procedures to help determine settlement results. Certain price-based markets use dedicated data feeds to establish outcomes according to their specified rules.</p>
+<p>Participants should therefore review a market’s resolution criteria, designated information sources, deadlines, and dispute procedures before interpreting its potential outcomes.</p>
+<p>One of Predict.fun’s defining features is its approach to the opportunity cost of collateral.</p>
+<p>In conventional prediction markets, capital committed to an open position generally remains allocated to that position until it is sold or the market is resolved. For events that take several months to conclude, this can limit the ability of participants to use the same funds elsewhere.</p>
+<p>Predict.fun addresses this issue through eligible yield-bearing markets. According to its official documentation, USDT collateral associated with these markets is supplied to Venus Protocol, a decentralized money market on BNB Chain.</p>
+<p>Interest generated through this mechanism is attributed to eligible accounts based on periodic onchain snapshots of open positions. Available interest can be claimed through the platform’s portfolio interface and is distributed weekly.</p>
+<p>The interest rate is not fixed. It depends on the utilization of the underlying USDT lending pool. Predict.fun’s documentation also specifies a management fee of 10% on the interest generated.</p>
+<p>This mechanism does not eliminate prediction-market risks. Users remain exposed to the outcome of their positions, changes in market liquidity, smart contract vulnerabilities, and potential withdrawal or settlement delays associated with the underlying lending infrastructure.</p>
+<p>Yield-bearing collateral is therefore a mechanism for improving capital utilization, not a guarantee of profitability or protection against trading losses.</p>
+<p>Predict.fun and PREDICT represent different components of the same ecosystem.</p>
+<p>Predict.fun is the broader prediction market platform. It includes event-based markets, trading interfaces, conditional outcome tokens, collateral infrastructure, oracle integration, and market settlement mechanisms.</p>
+<p>PREDICT is the token associated with the protocol. Its documented utility relates to supporting the market-resolution infrastructure and coordinating participants involved in determining accurate outcomes.</p>
+<p>PREDICT should also be distinguished from YES and NO shares. Outcome shares represent positions in individual markets, while PREDICT is a separate cryptocurrency associated with the broader protocol.</p>
+<p>Similarly, interest generated by eligible prediction positions comes from the platform’s collateral infrastructure. It should not automatically be interpreted as a benefit of simply holding PREDICT.</p>
+<p>According to MEXC’s official listing information, PREDICT has a total supply of 1,000,000,000 tokens.</p>
+<p>The project’s official token documentation describes PREDICT as a token intended to support its outcome-resolution infrastructure. Its design focuses on aligning participants involved in proposing accurate market results with the operation of the protocol.</p>
+<p>Reliable outcome verification is an essential component of prediction markets. If a market cannot determine its final outcome accurately, the settlement process may be delayed or disputed.</p>
+<p>Predict.fun’s official token documentation identifies the Predict Judge Oracle as an important component of its proposed token-supported resolution framework. PREDICT is intended to help secure this mechanism by aligning a network of proposers with accurate outcome determination.</p>
+<p>This documented token utility should be distinguished from the oracle mechanisms currently used by individual markets. The introduction of PREDICT does not automatically mean that every existing market has migrated to a new resolution system.</p>
+<p>Predict.fun also operates a separate points system known as Predict Points (PP).</p>
+<p>The platform’s points documentation describes incentives associated with qualifying trading and liquidity-related activities. Predict Points are designed to recognize participation according to the applicable program rules.</p>
+<p>However, Predict Points and PREDICT are not interchangeable. Holding points does not automatically provide an unrestricted claim to a specified number of PREDICT tokens.</p>
+<p>Users should consult the project’s official token distribution documentation for confirmed allocation percentages, eligibility conditions, vesting schedules, and circulating-supply information.</p>
+<p>The official legal documentation also specifies that PREDICT does not represent equity, ownership of project assets, or an entitlement to company revenue or dividends.</p>
+<p>Prediction markets bring together information, financial incentives, and expectations about future developments. Their applications extend beyond cryptocurrency prices to include economic indicators, public events, sports, and other measurable outcomes.</p>
+<p>Predict.fun’s combination of conditional outcome tokens, order-book infrastructure, and yield-bearing collateral illustrates how prediction markets can integrate with established DeFi mechanisms.</p>
+<p>Rather than treating market collateral exclusively as capital reserved for settlement, its eligible markets connect collateral with decentralized lending infrastructure. This creates an additional economic layer while introducing dependencies on external financial protocols.</p>
+<p>The project also provides developer resources, allowing external applications to retrieve market information and interact with supported trading infrastructure. These tools expand the potential use of prediction market data beyond the platform’s main interface.</p>
+<p>Nevertheless, the reliability of prediction market prices depends on market participation, liquidity, information quality, and clearly defined resolution criteria. A market-implied probability should not be treated as a guaranteed forecast.</p>
+<p>Predict.fun has continued expanding its supported market categories, resolution infrastructure, and financial integrations.</p>
+<p>Its official news page announced the introduction of 15-minute stock-price prediction markets powered by Chainlink in September 2026. This development expanded the platform’s market categories beyond its existing event-based offerings.</p>
+<p>The project has also documented integration with external wallet interfaces, developer APIs, and specialized market-resolution infrastructure.</p>
+<p>The introduction of PREDICT adds a token-related component to the broader prediction market ecosystem. Future token functions and resolution mechanisms should be evaluated according to their confirmed deployment status rather than assuming that every documented design has already been implemented.</p>
+<p>MEXC has announced the listing of Predict.fun (PREDICT) in the Innovation Zone, with support for both PREDICT/USDT and PREDICT/USDC spot trading pairs.</p>
+<p>Users can follow these general steps once the relevant market becomes available:</p>
+<p>For the complete listing schedule, deposit and withdrawal arrangements, and applicable trading conditions, refer to the official Predict.fun (PREDICT) listing announcement.</p>
+<p>Risk Reminder: Cryptocurrency prices can be highly volatile. Before trading, verify the token name, trading pair, supported network, and withdrawal requirements through official sources. This guide is for educational purposes only and does not constitute financial advice.</p>
+<p>Predict.fun is a prediction market platform built on BNB Chain. It allows users to trade positions associated with future event outcomes through an infrastructure that combines order-book trading, conditional tokens, blockchain settlement, and eligible yield-bearing markets.</p>
+<p>Predict.fun operates on BNB Chain, using blockchain-based smart contracts to support outcome-token management, trading, and settlement.</p>
+<p>PREDICT is the token associated with the Predict.fun protocol. Its official documentation describes an intended role in supporting the security and accuracy of the protocol’s market-resolution mechanism.</p>
+<p>According to MEXC’s official listing information, the total supply of PREDICT is 1 billion tokens.</p>
+<p>How Do Predict.fun’s Yield-Bearing Markets Work?</p>
+<p>Eligible markets route USDT collateral into Venus Protocol, where it can generate variable interest. Available interest is distributed according to the platform’s documented calculation and distribution rules. This mechanism does not guarantee returns or prevent losses from prediction positions.</p>
+<p>No. PREDICT is a cryptocurrency associated with the protocol, while Predict Points are participation-related points distributed according to the platform’s incentive program. Token distribution eligibility is subject to official rules.</p>
+<p>MEXC has announced support for PREDICT/USDT and PREDICT/USDC in its Innovation Zone. Users should verify the official listing schedule and current market availability before placing orders.</p>
+<p>Predict.fun combines event-based prediction markets with blockchain settlement, order-book infrastructure, conditional tokens, and yield-bearing collateral mechanisms. Its integration with BNB Chain and DeFi lending infrastructure provides a distinctive approach to managing collateral committed to eligible prediction positions.</p>
+<p>PREDICT introduces a token-related layer intended to support the protocol’s market-resolution infrastructure. For users researching Predict.fun (PREDICT), understanding the difference between the platform, its native token, Predict Points, and individual outcome shares is essential. Users should also review official token documentation, market-resolution rules, and current MEXC trading information before interacting with the ecosystem.</p>
+<p>Risk Disclaimer: This article is for informational and educational purposes only and does not constitute financial, investment, legal, or tax advice. Cryptocurrency prices are highly volatile, and users may lose part or all of their invested capital. Project features, token utility, roadmaps, and trading availability may change over time. Always verify information through official project and MEXC channels and conduct independent research before making any trading decision.</p>
+<p>Thanksgiving Security Guide: How MEXC's 300%+ BTC Reserves & Four Lines of Defense Protect Your Fund</p>
+<p>MEXC Learn is an educational platform that helps users understand crypto trading, blockchain basics, and Web3 concepts.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://belkadan.com/blog/2026/12/realloc/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://hackernoon.com/what-is-predictfun-predict-inside-the-yield-bearing-prediction-market-built-on-bnb-chain?source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
