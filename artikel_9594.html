@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Motionmallow</title>
+    <title>Even old CPUs are fast. Stop assuming cryptography is expensive</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9594.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,7 +15,7 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Motionmallow</h1>
+        <h1>Even old CPUs are fast. Stop assuming cryptography is expensive</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-16</p>
         
         <div class="article-body">
@@ -23,16 +23,56 @@
             
             
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p><p>
-            The video editor for people who hate editing
-          </p>
-          <p>
-            <a href="https://www.producthunt.com/products/motionmallow?utm_campaign=producthunt-atom-posts-feed&amp;utm_medium=rss-feed&amp;utm_source=producthunt-atom-posts-feed">Discussion</a>
-            |
-            <a href="https://www.producthunt.com/r/p/1356564?app_id=339">Link</a>
-          </p></p>
+                <p>I recently came across an article by Sylvain Kerkour entitled Modern CPUs are fast, don't listen to cryptographic advice from 2015. The premise is straightforward: modern processors are sufficiently powerful that some of the traditional performance arguments against stronger cryptography no longer hold water.</p>
+<p>The author provides a handful of benchmarks to support his argument. Interesting stuff, but it made me wonder: how modern does a modern CPU actually need to be?</p>
+<p>As it happens, I have a reasonably powerful yet almost ancient workstation under my desk. So I decided to run a few benchmarks of my own.</p>
+<p>The machine is an tiny little black box sitting under my desk, with the following specifications:</p>
+<p>The Xeon Gold 6134 was released in 2017. In other words, the silicon doing the heavy lifting will be a decade old in about a month.</p>
+<p>All the tests were performed using the standard openssl speed command. No custom compilation, no exotic compiler flags, no GPU acceleration, no hand-crafted assembly. Just the version of OpenSSL supplied with the operating system.</p>
+<p>The results, in MB/s, on a single CPU core:</p>
+<p>Unlike Kerkour's x86 benchmark, where AES-256 actually came out slightly ahead of AES-128, my results show a measurable performance penalty, particularly for larger blocks. This is hardly surprising. AES-128 performs ten encryption rounds, whereas AES-256 performs fourteen. As the block size increases, the fixed overhead of each operation becomes relatively less significant, and the extra rounds become more apparent. Still, we are talking about nearly 3.7 gigabytes of authenticated encryption per second, on a single core of a processor released in 2017.</p>
+<p>Unless you are designing something with rather unusual throughput requirements, this is unlikely to be your bottleneck.</p>
+<p>Since my PC has sixteen physical cores and thirty-two hardware threads, it would be rude not to use them.</p>
+<p>Here are the aggregate results, again in MB/s:</p>
+<p>There is an interesting little subplot here concerning Hyper-Threading. The throughput improvement when going from sixteen to thirty-two workers is heavily dependent on the block size:</p>
+<p>With larger blocks, the physical cores are presumably already keeping their relevant execution units sufficiently busy, leaving progressively less room for simultaneous multithreading to improve things. I did not explicitly pin the workers to individual physical cores, so this is not a controlled SMT experiment, but the pattern is quite pronounced.</p>
+<p>The headline figure is nevertheless rather amusing: 56.3 GB/s of AES-256-GCM throughput.</p>
+<p>That's roughly 450 gigabits per second. At that rate, encrypting a terabyte of data would take less than eighteen seconds.</p>
+<p>My storage subsystem would have a few things to say about it, as would the memory subsystem and whatever application was orchestrating the whole operation. OpenSSL is repeatedly processing relatively small buffers, not streaming terabytes of actual data. Which, incidentally, is precisely the point. In many real-world scenarios, something else becomes the bottleneck long before cryptography does.</p>
+<p>This is where things start getting slightly counterintuitive.</p>
+<p>Interesting! On this particular combination of hardware and software, P-521 is actually faster than P-384 when performing an ECDH shared secret derivation. We go from approximately 192 bits of classical security to approximately 256 bits, and the CPU rewards us by finishing the operation sooner.</p>
+<p>One possible contributing factor is the rather elegant mathematical structure of the prime underlying P-521:</p>
+<p>This is a Mersenne prime. Modular reduction with such a prime can be implemented particularly efficiently. P-384 also uses a prime designed to facilitate efficient arithmetic, although its structure is somewhat more complicated. Without examining and profiling the actual OpenSSL implementation, I cannot establish exactly what causes the performance inversion. But at least I can measure it.</p>
+<p>Out of curiosity, I extended the benchmark to include a few other popular curves.</p>
+<p>Note: a second benchmark confirmed the earlier result, with less than 2% variation for either P-384 or P-521.</p>
+<p>Poor old P-384 finds itself in a rather unfortunate position. Both X448 and P-521 offer higher theoretical classical security while outperforming it on my machine. X25519, meanwhile, is ridiculously fast. The relationship between cryptographic strength and computational cost is clearly not a particularly straightforward one. The mathematical design of an algorithm and the quality of its implementation matter at least as much as the size of its parameters.</p>
+<p>I must admit that, before running the next benchmark, I had a vague assumption that post-quantum cryptography would be computationally expensive. I had never actually measured it, which, considering the subject of this article, is slightly embarrassing.</p>
+<p>OpenSSL supports ML-KEM, a lattice-based key encapsulation mechanism standardised by NIST in 2024, in three parameter sets.</p>
+<p>Those numbers are considerably larger than I expected.</p>
+<p>Now, comparing ECDH with ML-KEM is not entirely straightforward. They are different cryptographic mechanisms, involving different operations on either side of the connection.</p>
+<p>However, we can compare the combined CPU time required for all three ML-KEM operations against the time required for just one ECDH shared secret derivation.</p>
+<p>Note that this comparison is deliberately generous to classical cryptography. It excludes ECDH key generation and the shared secret derivation that must be performed by the other participant. And yet, even under these conditions, the strongest variant of ML-KEM outperforms P-384, P-521 and X448. My almost ten-year-old CPU can generate an ML-KEM-1024 key pair, encapsulate a shared secret and decapsulate it in roughly one five-thousandth of a second of combined CPU time.</p>
+<p>So much for computationally expensive post-quantum cryptography.</p>
+<p>The price we pay for ML-KEM becomes more apparent when we look at the amount of data being exchanged.</p>
+<p>An X25519 public key, by comparison, occupies a grand total of 32 bytes.</p>
+<p>This is where things like network latency, packet fragmentation, MTU limits, memory requirements and protocol design enter the picture. The CPU may be perfectly happy with the new algorithms, but the rest of the infrastructure still needs to accommodate them. There are also considerations around interoperability, implementation maturity, side-channel resistance and certification. And, of course, benchmarking key encapsulation tells us nothing about the performance of post-quantum digital signatures. Nor should we confuse larger elliptic curves with quantum resistance. A sufficiently capable quantum computer running Shor's algorithm would threaten P-521 just as fundamentally as it would threaten P-256.</p>
+<p>Cryptography is a complicated business, and a few performance benchmarks are not sufficient grounds for making sweeping architectural decisions. They are, however, quite sufficient grounds for questioning some old assumptions.</p>
+<p>Imagine a hybrid key establishment mechanism combining X25519 and ML-KEM-768 for maximum resilience. Based on above benchmarks, the combined CPU time across both participants would look roughly like this:</p>
+<p>This is not a complete handshake benchmark. It excludes X25519 key generation, authentication, key derivation and other protocol overheads. Nevertheless, we are talking about a fraction of a millisecond of CPU time for the listed cryptographic operations. Compare that with the time it takes a packet to travel from Ireland to a server somewhere in continental Europe. Or the time it takes a typical web application to execute a database query.</p>
+<p>Suddenly, the cryptography doesn't look particularly expensive.</p>
+<p>Kerkour's article argues that modern CPUs are fast and that cryptographic advice from 2015 deserves revisiting. I'd go one step further: even some decidedly unmodern CPUs are fast enough to make many of those historical performance considerations largely irrelevant. My workstation, based on processors released in 2017, can perform authenticated AES-256 encryption at over 56 GB/s, derive thousands of elliptic curve shared secrets per second per core, and perform tens of thousands of individual post-quantum cryptographic operations per second per core.</p>
+<p>Stronger cryptography is not always slower. Post-quantum cryptography is not necessarily computationally expensive. And the fastest algorithm is not necessarily the one with the smallest parameters.</p>
+<p>None of this means that we should blindly choose the largest available cryptographic parameters. AES-128 and X25519 remain perfectly sensible choices in many contexts. Security, compatibility, bandwidth, implementation quality and the actual threat model all deserve consideration. But if CPU performance is your principal argument against stronger cryptography, perhaps it's worth spending five minutes with openssl speed before making that argument.</p>
+<p>Spodobało się? Być może warto przeczytać:</p>
+<p>Jeżeli chcesz do komentarza wstawić kod, użyj składni:
+[code]
+tutaj wstaw
+swój kod
+[/code]
+
+Jeżeli zrobisz literówkę lub zmienisz zdanie, możesz edytować komentarz po jego zatwierdzeniu.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://www.producthunt.com/products/motionmallow" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://xpil.eu/even-old-cpus-are-fast-stop-assuming-cryptography-is-expensive/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
