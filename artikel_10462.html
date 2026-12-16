@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Defense in Depth: Designing the Security Layers Behind a Withdraw Button</title>
+    <title>Parquet Content-Defined Chunking</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_10462.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,56 +15,72 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Defense in Depth: Designing the Security Layers Behind a Withdraw Button</h1>
+        <h1>Parquet Content-Defined Chunking</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-16</p>
         
         <div class="article-body">
-            <img src="https://uploads.sitepoint.com/wp-content/uploads/medium_withdraw_cover76_9c6b875394.jpg" alt="Defense in Depth: Designing the Security Layers Behind a Withdraw Button" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://huggingface.co/blog/assets/parquet-cdc/thumbnail.png" alt="Parquet Content-Defined Chunking" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://uploads.sitepoint.com/wp-content/uploads/medium_withdraw_cover76_9c6b875394.jpg" alt="Defense in Depth: Designing the Security Layers Behind a Withdraw Button" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://huggingface.co/blog/assets/parquet-cdc/thumbnail.png" alt="Parquet Content-Defined Chunking" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Have 30-200 Employees? Make $50k-$500k selling your data for AI Training.</p>
-<p>Have 30-200 Employees? Make $50k-$500k selling your data for AI Training.</p>
-<p>Stay up to date with AI tools, model releases, and developer workflows that matter.</p>
-<p>One button, many layers. A system-design walkthrough of how high-value platforms such as crypto exchanges protect their most dangerous endpoint, with a tested Node.js module you can adapt for any app that moves money or sensitive data.</p>
-<p>Every application has one endpoint that keeps its engineers up at night. For a social network it might be "change email address". For a SaaS product it might be "export all data". For a crypto exchange it's the withdraw button, because a successful withdrawal is final. There's no chargeback and no bank to call. Once the transaction is signed and broadcast, the money is gone.</p>
-<p>That makes exchanges a useful case study in a principle every developer has heard of and few apply rigorously: defense in depth. The idea is simple. Don't rely on any single control. Stack several independent layers, and design each one on the assumption that the layer before it has already failed.</p>
-<p>This article walks through the layers a well-designed withdrawal flow uses, from the login screen down to the private keys. Along the way we'll build a small Node.js module, with tests, that implements the application-side layers. It uses only built-in modules, so there's nothing to install.</p>
-<p>The first line adds a second rule that's worth copying even if you never build an exchange: after a password reset or a 2FA change, lock sensitive actions for a day. Account takeovers almost always start by changing credentials. A short lock turns a silent takeover into a delay the real owner has time to notice.</p>
-<p>Notice the return value. Every check in this module returns one of three outcomes, built by tiny helpers: pass(), deny(reason) or hold(reason). Keeping every layer to the same small interface is what lets us compose them later.</p>
-<p>Even a legitimately logged-in user can be tricked into sending funds to an attacker, or have their session used by malware. So the second layer moves from "who are you?" to "do you really mean this?"</p>
-<p>The most effective pattern here is the address allowlist with a cool-off period. Users can only withdraw to addresses they've saved in advance, and a newly added address can't be used straight away.</p>
-<p>The cool-off is the clever part. An attacker who gets into an account wants to move fast. A rule that says "new destinations only work tomorrow", combined with an email and push notification whenever one is added, gives the real owner a day to notice and freeze the account. It costs legitimate users very little, because most people withdraw to the same few addresses again and again.</p>
-<p>The confirmation screen is part of this layer too. OWASP's Transaction Authorization Cheat Sheet calls it "What You See Is What You Sign": the user should see and approve the destination and the amount, not a generic "Are you sure?" dialog.</p>
-<p>Assume layers 1 and 2 have both failed. How much damage can one compromised account do? Velocity limits answer that question in advance.</p>
-<p>Two implementation notes. Store amounts as integers in the smallest unit (cents, satoshis, wei), never as floats, or rounding errors will eventually let a request slip past a limit it should hit. And make the request idempotent: the client sends a unique key with each withdrawal, and the server refuses to process the same key twice. Without that, a flaky mobile connection and an impatient user tapping "retry" can turn one withdrawal into three. An IETF Internet-Draft, still a work in progress rather than a published standard, proposes this pattern as an Idempotency-Key HTTP header.</p>
-<p>The first three layers are rules. Rules are predictable, which is good for users and also good for attackers, who can learn them. The fourth layer adds judgment: a risk score built from signals such as a new device, an unusual country, or a withdrawal that empties the account straight after a deposit.</p>
-<p>A single weak signal shouldn't stop anyone. People buy new phones and travel. A new device on its own scores 40 and passes; a new device in a new country scores 70 and is held for review. A high score doesn't reject the request, it holds it. That distinction matters: denying legitimate users is expensive in support tickets and trust, while a short hold for a person to look at the case is usually acceptable for a rare, high-value action.</p>
-<p>With every check sharing one interface, the withdrawal flow becomes a short pipeline. This is also where idempotency, failure handling and the audit log live, because they apply to every request rather than to one layer.</p>
-<p>A few design decisions are worth pointing out:</p>
-<p>Here's the complete module, including the pieces above. It keeps state in an in-memory store so you can run it without a database.</p>
-<p>The tests cover each layer and the cases that usually break in production: a stale 2FA check, an attacker's address, a brand-new address, a second withdrawal that crosses the daily limit, a single innocent risk signal, a retried request, a failing dependency and the audit trail.</p>
-<p>Save the two files side by side as withdrawals.mjs and withdrawals.test.mjs, then run node --test in that folder. It needs Node.js 20 or later and nothing else, and all eight tests passed in our environment.</p>
-<p>The signing step is where the money actually moves, so it lives in a separate, much more locked-down system. Exchanges commonly split funds into tiers:</p>
-<p>The design goal is that even a full compromise of the web application can, at worst, drain the hot wallet, and the hot wallet is deliberately kept small. The signing service accepts requests only from the withdrawal queue, validates them again (never trust the caller) and has no other way in.</p>
-<p>The general lesson applies well beyond crypto: put your most sensitive capability behind a separate service, with its own credentials and a deliberately narrow API.</p>
-<p>The last layer isn't about stopping attackers. It's about being able to prove, to yourself and to your users, that the other layers worked.</p>
-<p>Internally, that's the append-only audit log from our pipeline. Externally, exchanges have gone a step further with proof of reserves: publishing cryptographic evidence that customer balances are fully backed. As one example, the XT.COM proof-of-reserves page describes a Merkle tree method that lets each user verify that their own balance is included, and it says reserve reports are issued regularly. Its reserve-ratio table showed no data when we checked in December 2026, so treat any such page as a claim to verify. Done well, proof of reserves is defense in depth applied to trust itself: customers can check instead of taking the platform's word for it.</p>
-<p>Stacking layers only helps if they fail independently. A few rules of thumb:</p>
-<p>Avoid shared dependencies. If your 2FA check and your allowlist both trust the same session token, stealing that token defeats both. Each layer should rely on different evidence.</p>
-<p>Watch the layers, not just the outcome. A sudden rise in address_in_cool_off holds is an early warning of an account-takeover campaign, long before any money moves.</p>
-<p>Test each layer alone, and test it missing. Because every check shares one interface, you can unit-test each in isolation, then remove one from the checks array and see what the others still catch.</p>
-<p>Roll out changes gradually. Run a new rule in "log only" mode first, recording what it would have done, before it starts holding real users' money.</p>
-<p>It's a security design in which several independent controls protect the same asset, so that the failure of any one of them doesn't lead to a breach. Each layer is designed on the assumption that the others may already have failed.</p>
-<p>No. Login 2FA protects the start of a session, but sessions can be hijacked afterwards. Step-up authentication checks again at the moment of the risky action, and only accepts a recent check.</p>
-<p>Most suspicious-looking requests are legitimate: a new phone, a trip abroad, a large but planned withdrawal. Blocking them frustrates real users. A hold lets a person decide, and for rare high-value actions a short delay is usually acceptable.</p>
-<p>Yes. Mobile networks, proxies and load balancers can all resend a request your code only sent once. An idempotency key makes a duplicate harmless.</p>
-<p>Yes. Any endpoint that moves money, exports data or changes who controls an account benefits from the same layers: payouts, refunds, bulk exports and admin role changes are common examples.</p>
-<p>The withdraw button looks like one action. Behind it, a well-designed system asks five separate questions: is this really you, is this really your destination, how much can go wrong, does this look normal, and who holds the keys. A sixth layer makes the answers verifiable.</p>
-<p>You probably aren't building an exchange. But you almost certainly have an endpoint that deserves the same treatment, whether that's a payout, a data export or an admin role change. Pick it, list the layers that protect it today, and ask what happens when each one fails. If the answer is ever "everything", you've found your next layer.</p>
-<p>Get the freshest news and resources for developers, designers and digital creators in your inbox each week</p>
+                <p>Reduce Parquet file upload and download times on Hugging Face Hub by leveraging the new Xet storage layer and Apache Arrow’s Parquet Content-Defined Chunking (CDC) feature enabling more efficient and scalable data workflows.</p>
+<p>TL;DR: Parquet Content-Defined Chunking (CDC) is now available in PyArrow and Pandas, enabling efficient deduplication of Parquet files on content-addressable storage systems like Hugging Face's Xet storage layer. CDC dramatically reduces data transfer and storage costs by uploading or downloading only the changed data chunks. Enable CDC by passing the use_content_defined_chunking argument:</p>
+<p>Apache Parquet is a columnar storage format that is widely used in the data engineering community.</p>
+<p>As of today, Hugging Face hosts nearly 21 PB of datasets, with Parquet files alone accounting for over 4 PB of that storage. Optimizing Parquet storage is therefore a high priority.
+Hugging Face has introduced a new storage layer called Xet that leverages content-defined chunking to efficiently deduplicate chunks of data reducing storage costs and improving download/upload speeds.</p>
+<p>While Xet is format agnostic, Parquet's layout and column-chunk (data page) based compression can produce entirely different byte-level representations for data with minor changes, leading to suboptimal deduplication performance. To address this, the Parquet files should be written in a way that minimizes the byte-level differences between similar data, which is where content-defined chunking (CDC) comes into play.</p>
+<p>Let's explore the performance benefits of the new Parquet CDC feature used alongside Hugging Face's Xet storage layer.</p>
+<p>For demonstration purposes, we will use a manageable sized subset of OpenOrca dataset.</p>
+<p>Since pyarrow>=21.0.0 we can use Hugging Face URIs in the pyarrow functions to directly read and write parquet (and other file formats) files to the Hub using the hf:// URI scheme.</p>
+<p>We can see that the table has been uploaded entirely (total bytes == total transfer) as new data because it is not known to the Xet storage layer yet. Now read it back as a pyarrow table:</p>
+<p>Note that all pyarrow functions that accept a file path also accept a Hugging Face URI, like pyarrow datasets, 
+CSV functions, incremental Parquet writer or reading only the parquet metadata:</p>
+<p>To demonstrate the effectiveness of the content-defined chunking feature, we will try out how it performs in case of:</p>
+<p>While this use case sounds trivial, traditional file systems do not deduplicate files resulting in full re-upload and re-download of the data. In contrast, a system utilizing content-defined chunking can recognize that the file content is identical and avoid unnecessary data transfer.</p>
+<p>We can see that no new data has been uploaded, and the operation was instantaneous. Now let's see what happens if we upload the same file again but to a different repository:</p>
+<p>The upload was instantaneous again since deduplication works across repositories as well. This is a key feature of the Xet storage layer, allowing efficient data sharing and collaboration. You can read more about the details and scaling challenges in the From Chunks to Blocks: Accelerating Uploads and Downloads on the Hub blog post.</p>
+<p>First write out the original and changed tables to local parquet files to see their sizes:</p>
+<p>Now upload them to Hugging Face to see how much data is actually transferred:</p>
+<p>We can see that only the new columns and the new parquet metadata placed in the file's footer were uploaded, while the original data was not transferred again. This is a huge benefit of the Xet storage layer, as it allows us to efficiently add new columns without transferring the entire dataset again.</p>
+<p>Same applies to removing columns, as we can see below:</p>
+<p>To have a better understanding of what has been uploaded, we can visualize the differences between the two parquet files using the deduplication estimation tool:</p>
+<p>Adding two new columns mean that we have unseen data pages which must be transferred (highlighted in red), but the rest of the data remains unchanged (highlighted in green), so it is not transferred again. Note the small red area in the footer metadata which almost always changes as we modify the parquet file. The dedup stats show <deduped size> / <total size> = <dedup ratio> where smaller ratios mean higher deduplication performance.</p>
+<p>Also visualize the difference after removing a column:</p>
+<p>Since we are removing entire columns we can only see changes in the footer metadata, all the other columns remain unchanged and already existing in the storage layer, so they are not transferred again.</p>
+<p>Another common use case is changing the column types in the table e.g. to reduce the storage size or to optimize the data for specific queries. Let's change the question_length column from int64 data type to int32 and see how much data is transferred:</p>
+<p>Again, we can see that only the new column and the updated parquet metadata were uploaded. Now visualize the deduplication heatmap:</p>
+<p>The first red region indicates the new column that was added, while the second red region indicates the updated metadata in the footer. The rest of the data remains unchanged and is not transferred again.</p>
+<p>We are going to append new rows by concatenating another slice of the original dataset to the table.</p>
+<p>Now check that only the new rows are being uploaded since the original data is already known to the Xet storage layer:</p>
+<p>Since each column gets new data, we can see multiple red regions. This is due to the actual parquet file specification where whole columns are laid out after each other (within each row group).</p>
+<p>Here comes the difficult part as insertions and deletions are shifting the existing rows which lead to different columns chunks or data pages in the parquet nomenclature. Since each data page is compressed separately, even a single row insertion or deletion can lead to a completely different byte-level representation starting from the edited row(s) to the end of the parquet file.</p>
+<p>This parquet specific problem cannot be solved by the Xet storage layer alone, the parquet file itself needs to be written in a way that minimizes the data page differences even if there are inserted or deleted rows.</p>
+<p>Let's try to use the existing mechanism and see how it performs.</p>
+<p>Also visualize both cases to see the differences:</p>
+<p>We can see that the deduplication performance has dropped significantly (higher ratio), and the deduplication heatmaps show that the compressed parquet files are quite different from each other. This is due to the fact that the inserted and deleted rows have shifted the existing rows, leading to different data pages starting from the edited row(s) to the end of the parquet file.</p>
+<p>We can solve this problem by writing parquet files with a new pyarrow feature called content-defined chunking (CDC). This feature ensures that the columns are consistently getting chunked into data pages based on their content, similarly how the Xet storage layer deduplicates data but applied to the logical values of the columns before any serialization or compression happens.</p>
+<p>The feature can be enabled by passing use_content_defined_chunking=True to the write_parquet function:</p>
+<p>Let's visualize the deduplication difference before and after using the Parquet CDC feature:</p>
+<p>Looks much better! Since the proof of the pudding is in the eating, let's actually upload the tables using the content-defined chunking parquet feature and see how much data is transferred.</p>
+<p>Note that we need to upload the original table first with content-defined chunking enabled:</p>
+<p>The uploaded data is significantly smaller than before, showing much better deduplication performance as highlighted in the heatmaps above.</p>
+<p>Important to note that the same performance benefits apply to downloads using the huggingface_hub.hf_hub_download() and datasets.load_dataset() functions.</p>
+<p>There are cases depending on the reader/writer constraints where larger or smaller row-group sizes might be beneficial. The parquet writer implementations use fixed-sized row-groups by default, in the case of pyarrow the default is 1Mi rows. Dataset writers may change to reduce the row-group size in order to improve random access performance or to reduce the memory footprint of the reader application.</p>
+<p>Changing the row-group size will shift rows between row-groups, shifting values between data pages, so we have a similar problem as with inserting or deleting rows. Let's compare the deduplication performance between different row-group sizes using the parquet CDC feature:</p>
+<p>Datasets are often split into multiple files to improve parallelism and random access. Parquet CDC combined with the Xet storage layer can efficiently deduplicate data across multiple files even if the data is split at different boundaries.</p>
+<p>Let's write out the dataset with three different file-level splitting then compare the deduplication performance:</p>
+<p>Even though we uploaded the dataset with three different sharding configurations, the overall upload size would be barely larger than the original dataset size.</p>
+<p>So far we've used PyArrow, let’s explore using the same CDC feature with Pandas by downloading, filtering then uploading the dataset with the content-defined chunking feature enabled:</p>
+<p>Since Parquet CDC is applied at the parquet data page level (column chunk level), the deduplication performance depends on the filter's selectivity, or rather the distribution of the changes across the dataset. If most of the data pages are affected, then the deduplication ratio will drop significantly.</p>
+<p>More details about the feature can be found at:</p>
+<p>We explored the performance benefits of the new Parquet content-defined chunking feature used alongside Hugging Face's Xet storage layer. We demonstrated how it can efficiently deduplicate data in various scenarios making parquet operations faster and more storage-efficient. Comparing to traditional cloud storage solutions, the Xet storage layer with Parquet CDC can significantly reduce data transfer times and costs.</p>
+<p>Migrate your Hugging Face repositories from Git LFS to Xet to benefit from this here: https://huggingface.co/join/xet</p>
+<p>Does the Hugging Face Xet Storage also work on top of (self-hosted) Minio?</p>
+<p>@sfkeller   Not today, but the underlying technology is open source and we're in the process of documenting the backend! We plan to release a Xet protocol later this year, which would open up the possibility to build for other backends as well. cc @rajatarya</p>
+<p>This is great! I will look forward to the release of Xet protocol.</p>
+<p>Protocol + Format will be documentation, but there is the hf-xet implementation in Rust with xet-core.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://www.sitepoint.com/defense-in-depth-designing-the-security-layers-behind-a-withdraw-button/?utm_source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://huggingface.co/blog/parquet-cdc" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
