@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>UTF-8 vs. ASCII validation in Rust</title>
+    <title>tokenizers v1: encode, decode and scaling, measured</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9859.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,91 +15,54 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>UTF-8 vs. ASCII validation in Rust</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-15</p>
+        <h1>tokenizers v1: encode, decode and scaling, measured</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-16</p>
         
         <div class="article-body">
+            <img src="https://huggingface.co/blog/assets/tokenizers-v1/thumbnail.png" alt="tokenizers v1: encode, decode and scaling, measured" style="max-width:100%; height:auto; border-radius:8px;">
             
-            
-            
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://huggingface.co/blog/assets/tokenizers-v1/thumbnail.png" alt="tokenizers v1: encode, decode and scaling, measured" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>A few weeks ago, the article ASCII Validation from 2.5 to 114 GB/s with SIMD by Modestas Valauskas sparked my interest.
-The author showed how to speed-up ASCII validation in the Dart programming language, by making the algorithm branchless and leveraging SIMD to process many bytes in parallel.</p>
-<p>As a long-time user of Rust, there is a parallel to draw with the string type str which always contains valid UTF-8, as enforced by constructors such as str::from_utf8().
-Given that ASCII is a subset of UTF-8 and ASCII validation should in principle be simpler (the only constraint for ASCII is that the most-significant bit in each byte is zero), this made me wonder: could we adapt Modestasâ techniques to offer a new str::from_ascii() API in Rust, which would only accept valid ASCII?
-Indeed, many strings manipulated by computers are known to be ASCII, so having a faster path to create Rust strings from them could be useful.</p>
-<p>The other question is: can we do better than 114 GB/s using SIMD in Rust?
-As you guessed from the title, the answer is yes, at least on my Intel(R) Core(TM) i7-8550U CPU (launched in 2017, 4 cores, Kaby Lake architecture, L1 data cache = 4x32 KiB, L2 cache = 4x256 KiB, L3 cache = 8 MiB).</p>
-<p>My baseline benchmark is the str::from_utf8() function.
-I fill a buffer with random bytes whose most-significant bit is zeroed, and pass that to the string constructor.</p>
-<p>As a counterpart, the naive ASCII validation baseline calls u8::is_ascii() on each byte, using the all() iterator combinator.</p>
-<p>For reproducibility, Iâm running the benchmarks with a fixed CPU frequency using cpupower, as advised on the CuriousCoding blog.
-Iâm starting with the base frequency of my processor: 1.8 GHz.</p>
-<p>As you can see below, this naive ASCII validator is stuck at 1.2 GiB/s (twice slower on my 9-year-old CPU than on Modestaâs 3-year-old M3 Macbook Air), while the UTF-8 validator from the Rust standard library achieves 19 GiB/s when data fits in L1 cache.</p>
-<p>Under the hood, the naive ASCII validator is compiled to a simple loop with one iteration per byte (Compiler Explorer, Rust 1.100.0).</p>
-<p>Note that the standard libraryâs str::from_utf8() has a fast path for runs of ASCII bytes.</p>
-<p>The first optimization is to make the abstracted iteration loop branchless.
-Instead of exiting the loop as soon as one non-ASCII byte is detected, we bitwise-OR all the bytes and check at the end if a one sneaked into the most significant bit.</p>
-<p>This is obviously a trade-off as we fully scan invalid strings instead of exiting early.
-However, this is usually a worthwhile trade-off, as the valid case is more common than the error case.
-The performance benefits are vastly better with up to 36 GiB/s when the input is already in L1 cache.
-Even in the error case, this is better unless a non-ASCII byte is present in the first few percent of the input.</p>
-<p>Weâre now up to twice faster as the standard libraryâs UTF-8 validation.</p>
-<p>Under the hood, it turns out that the Rust compiler is already very good at optimizing and auto-vectorizing this code!
-In default mode, the main loop processes 32 bytes per iteration, using two 16-byte SIMD registers (Compiler Explorer).</p>
-<p>Compiling with -C target-cpu=haswell (enabling AVX2), each loop iteration processes 128 bytes, using four 32-byte SIMD registers.</p>
-<p>The next improvement is to use the official (but still experimental) std::simd types.
-For example, the Simd<u32, 16> type represents a SIMD vector of 16x32 = 512 bits.
-Note that his is a nudge and the Rust compiler is free to split that into more SIMD registers if your target architecture doesnât support types that large, or use classical registers if it doesnât support SIMD at all.</p>
-<p>My code follows the same folding logic, but itâs clearly more ceremony to convert bytes into SIMD types, and you need to handle remaining bytes if the input size isnât a multiple of the SIMD register size.</p>
-<p>The performance is comparable to the basic branchless optimization, sometimes faster and sometimes slower depending on the input size.</p>
-<p>Experimentally, Iâve obtained the best results on my machine by logically processing a 64-byte SIMD vector per iteration.
-However, the actual compiled code didnât reflect that: the compiler used smaller 16-byte SIMD registers, and unrolled the main loop to process 128 bytes per iteration (Compiler Explorer).</p>
-<p>This is a good illustration that SIMD types/intrinsics in Rust are only a nudge and donât map 1:1 with generated assembly.</p>
-<p>Compiling with -C target-cpu=haswell, the performance improved both for the explicit SIMD version (70 GiB/s) and for the auto-vectorized branchless code (55 GiB/s).</p>
-<p>Under the hood, the explicit SIMD binary now process 512 bytes per iteration, using 32-byte AVX2 registers.</p>
-<p>As you can tell from the previous graphs, performance hits a wall once the input doesnât fit in L1 cache.
-For the sake of a micro-benchmark, can we do better with multiple threads, were each thread looks at one part of the input (hopefully in its own L1-L2 cache)?</p>
-<p>This is a good opportunity to compare the popular rayon parallelism library with my own paralight (see this previous post presenting the design of Paralight).</p>
-<p>Both libraries expose an iterator API, so we can parallelize the fold() pattern, with an extra reduction step.</p>
-<p>As you can see, these parallel libraries are faster for inputs beyond 1 MiB, with a clear benefit when data fits in L3 cache and a slight edge for Paralight.
-On the other side of the spectrum, parallelism is useless and worse than the naive version when data is smaller than 32 KiB, as the overhead to create or wake up worker threads isnât competitive.
-There is a floor around 10 Âµs for Paralight (worker threads go to sleep after each iterator pipeline), and 100 ns for Rayon (which lets worker threads spinning a bit to wait for work before going to sleep).</p>
-<p>So far, the benchmarks have used the base CPU frequency of 1.8 GHz.
-When using the maximum frequency of 4 GHz, we obtain mostly a scaled graph, with slight differences which might be noise or genuine performance changes.
-Weâre now reaching up to 145 GiB/s, for the explicit SIMD implementation on a 16 KiB input as well as for multi-threading with Paralight on a 4 MiB input.</p>
-<p>Weâve managed to optimize significantly beyond the baseline UTF-8 validation on a micro-benchmark.
-Does it matter in the real world?</p>
-<p>If weâre talking about having an API to construct UTF-8 strings from ASCII, Iâll argue that yes, ASCII-only strings are certainly common in practice.
-Some other parts of the benchmarking setup are certainly more dubious.</p>
-<p>The peak throughput weâve observed was in a tight loop where all the data is already hot in L1 cache.
-In reality, itâs common to perform validation once when loading new data, comming from disk or the network.
-In such cases, the data is unlikely to be in cache, it may not even be in RAM at all yet.
-Itâs of course not a generality: for example the data may have just been freshly decompressed or decrypted directly in our program, in which case it may still be in cache.</p>
-<p>This objection is even more valid with multi-threading: we obtained the best performance when a large input slice was perfectly split into the respective L1-L2 caches of all our CPU cores, as the previous benchmarking loops warmed up the caches.
-In reality, such perfect caching is unlikely when loading new data.
-Additionally, micro-multi-threading at the level of one validation function is rarely the optimal choice, as opposed to running coarse tasks (that are each single threaded) in parallel.</p>
-<p>Another pitfall with the SIMD version is that there is a risk of overfitting for a specific CPU model/architecture, and perform poorly on other hardware.</p>
-<p>Lastly, the best results were obtained for an optimal string length that saturates the relevant cache.
-In reality, most strings are:</p>
-<p>Nevertheless, even the simple branchless code was consistently faster than str::from_utf8() on all string lengths, so I think it could be useful to have it in the standard library, for people who donât want to have to call the unsafe str::from_utf8_unchecked() API.
-If you find such an API useful, you can follow the corresponding API change proposal on the Rust repository.</p>
-<p>To react to this blog post please check
-            the  Mastodon thread, the Lobste.rs thread and the  Reddit thread.</p>
-<p>RSS |
-             Mastodon |
-             GitHub</p>
-<p>Why my Rust benchmarks were wrong, or how to correctly use std::hint::black_box?
-
- The power of interning: making a time series database 2000x smaller in Rust
-
- Optimization adventures: making a parallel Rust workload 10x faster with (or without) Rayon
-
- Optimization adventures: making a parallel Rust workload even faster with data-oriented design (and other tricks)
-
-And 36 more posts on this blog!</p>
+                <p>The tokenizer has not historically been the bottleneck within ML workflows. Compute-wise, tokenization is light compared to the heavy modeling happening in the rest of the pipeline. Yet, in some cases, it has rapidly become key to accelerating (or slowing down) your machine learning work.</p>
+<p>As models become faster and workloads scale, that balance begins to shift. Training on massive datasets, serving many concurrent requests, or repeatedly processing long inputs can put enough pressure on the tokenizer that it starves the model of data.</p>
+<p>This is why we have chosen to heavily focus on performance for the upcoming version 1 of tokenizers. Tokenization should be light and should scale with your workflow. Your GPUs should never sit idle waiting for the CPU to complete its tokenization.</p>
+<p>In this article, we look at what makes v1 faster than v0.23, often by tens of times.</p>
+<p>This work was entirely possible thanks to the rest of the ecosystem. Tokenization is a very active area of open source work, and libraries such as gigatoken, tiktoken, kitoken, tokie, fastokens, wordchipper and ai-tokenizer, as well as many others, have each pushed on what a fast tokenizer can be. We read that work, and several of the ideas below reached us because another project showed they were worth trying.</p>
+<p>Before this refactor, tokenizers was nowhere near the performance it could have had, so contributing to it may not have seemed worth it. With this refactor, we hope to make clear that we intend tokenizers to be a library worth contributing to.</p>
+<p>We also thank IBM, NVIDIA, and the ExecuTorch team for contributing patches and helping us test across a wide range of hardware to broaden platform support.</p>
+<p>We showcase results for the release candidate of tokenizers v1 against other widely used alternatives. We go over single-threaded, multi-threaded, scaling across threads, per-model comparison, per-language comparison, latency, decoding throughput, memory heap, as well as crate size.</p>
+<p>We run this from the tokbench repository, and add a command to rerun the benchmarks on your hardware if you would like to do so.</p>
+<p>v1 will produce the same token IDs as v0.23. The goal was to preserve the output, the API, the vocabulary and the merge ranks, and improve everything that can be improved. That includes breadth. The library stays general across tokenizer families rather than specialising on BPE, so v1 loads everything v0.23 loaded.</p>
+<p>A tokenizer converts text into the list of integers a model reads. tokenizers runs that conversion in four stages. Normalization applies operations such as lowercasing or Unicode normalization to the raw text. Pre-tokenization splits the text into smaller pieces called pre-tokens. The model turns each pre-token into tokens and maps them to IDs in its vocabulary. Post-processing adds any special tokens the model expects.</p>
+<p>The model stage is where most of the work described here happens. Eight of the ten model families measured in this article use byte pair encoding, or BPE. BPE starts from the bytes of a pre-token and repeatedly joins the highest ranked adjacent pair until no ranked pair remains. The ranking is learned when the tokenizer is trained and ships with it, so the same text always produces the same IDs. A merge never crosses a pre-token boundary. The other two families use WordPiece and Unigram, the two other model types the library supports.</p>
+<p>The tokenization pipeline page documents the four stages. Tokenization algorithms documents BPE, WordPiece and Unigram.</p>
+<p>Each stage was worked on. These are the changes that mattered:</p>
+<p>BPE models use a regular expression to split the input text into smaller, easier to process chunks called pre-tokens. Merges happen inside a pre-token and never across the boundary between two of them, so this split decides what the rest of the pipeline sees.</p>
+<p>That regular expression is a fixed parameter of the model. It ships with the tokenizer and never changes at runtime, so there is no need for a general-purpose regex engine to interpret it on every encode. An equivalent splitting function can be written by hand, once, for the pattern a given model actually uses.</p>
+<p>A hand-written function can then use the SIMD instructions (single instruction, multiple data) of a modern CPU, which apply one operation to many bytes at once and suit UTF-8 text well. bitcannon views the input's bytes as parallel streams of bits, so boundaries fall out of boolean operations across whole registers instead of a scan that advances one character at a time. It decides 64 bytes per register operation. The same idea drives Parabix for text processing and simdjson for JSON.</p>
+<p>This depends on recognising the pattern. A handful of grammars cover most byte-level BPE models, and a tokenizer whose pattern is not among them keeps the regex path and none of this speed-up. That is why the gains above vary as much as they do.</p>
+<p>Real text contains many repeated words. Because BPE always produces the same token IDs for a given pre-token, v1 can save the result after processing it once. A thread-local cache maps each pre-token's bytes to its token IDs, allowing later occurrences to skip the merge process.</p>
+<p>Naturally, as the input grows, the number of unique words can grow more slowly than the total number of words. Repeated words then account for an increasing share of the input. New words still appear, which accounts for the occasional misses in the animation below.</p>
+<p>Caching works best when the input contains repeated pre-tokens. Input with few repeated pre-tokens can pay for lookups without receiving many hits.</p>
+<p>The next major cost comes from the BPE merge loop. For each pre-token, the loop repeatedly finds the highest-priority adjacent pair and merges it. The previous implementation allocated new memory for every call and built a new priority queue for every pre-token.</p>
+<p>v1 reuses a scratch buffer owned by the caller, removing those repeated allocations. It stores symbols in a flat array and links adjacent symbols by their positions in that array, which makes updates during merging cheaper. It also processes a batch of pre-tokens in a single model call.</p>
+<p>Each candidate pair is also packed into a single 64-bit value, with the merge rank in the high bits. Comparing two candidates is then just comparing two integers, and "no merge here" is the largest possible value, so the loop finds its next merge without a branch.</p>
+<p>Small differences in benchmark design can produce large differences in tokenizer performance. We used the following rules to keep the comparison consistent across engines.</p>
+<p>Repeatedly encoding one document can be faster than encoding a stream of distinct documents on the same build. The first approach measures performance when the entire document is already represented in the cache. The second measures performance on new input while allowing previously seen pre-tokens to remain cached.</p>
+<p>Both conditions are sometimes described as "warm," even though they measure different workloads. Our headline results use distinct documents, and the complete corpus is too large to fit in the cache. Tokenizer benchmarks should identify which workload they use because the choice can dominate the result.</p>
+<p>Across the ten model families v1's encode path covers, it encodes text 3 to 30 times faster than v0.23 with one thread on an Apple M4 Max. The low end is t5-base, the high end gpt2. It scales at 76% of linear across eight workers. Throughout these changes, v1 produces exactly the same token IDs as the released library.</p>
+<p>The overall improvement comes from several changes working together: a hand-written splitter in place of a regex engine, a cache that answers a repeated word without merging it again, a merge loop that never touches the allocator, and one model call per batch of pre-tokens instead of one per pre-token. Each reduces the work done at a different point in the pipeline.</p>
+<p>The next priority is support for more model families. We will move additional models onto the new merge loop before 1.0.0. Once the release candidates stabilize, the next step will be bringing about the improvements within the transformers library and the rest of the ecosystem which depend on the tokenizers library.</p>
+<p>This post is generated from tokbench results and will be updated as support expands.</p>
+<p>A release candidate for v1 is on crates.io. The API you call is the one you already call, so the only thing that changes is which build you install.</p>
+<p>Training is behind a default-on feature that pulls a C++ dependency with it. If you only need to encode, turn it off to exclude the training implementation:</p>
+<p>Encoding is unchanged: same call, same ids.</p>
+<p>Every figure in this post was measured against this crate. The Python bindings wrap the same code and are built from bindings/python, but they add per-call overhead that none of these measurements include.</p>
+<p>The benchmarks in this post cover the completed release-candidate work listed first. The remaining sections show what is still required for 1.0.0 and what we plan to explore afterward.</p>
+<p>This work is in the Rust pre-release on crates.io:</p>
+<p>Will have to try it out. Data seems real good.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://gendx.dev/blog/2026/12/14/ascii-validation.html" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://huggingface.co/blog/tokenizers-v1" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

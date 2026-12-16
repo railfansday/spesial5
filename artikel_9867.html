@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>180B Parameters, 32GB of RAM: Pushing MoE Inference to the Limit with Transformers</title>
+    <title>Haiku Activity &amp; Contract Report, November 2026</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9867.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,176 +15,119 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>180B Parameters, 32GB of RAM: Pushing MoE Inference to the Limit with Transformers</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-15</p>
+        <h1>Haiku Activity &amp; Contract Report, November 2026</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-16</p>
         
         <div class="article-body">
-            <img src="https://huggingface.co/blog/assets/moe-expert-streaming/thumbnail.png" alt="180B Parameters, 32GB of RAM: Pushing MoE Inference to the Limit with Transformers" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://huggingface.co/blog/assets/moe-expert-streaming/thumbnail.png" alt="180B Parameters, 32GB of RAM: Pushing MoE Inference to the Limit with Transformers" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            
+            
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Streaming MoE experts directly from SSD gets within 6% of Strata on token generation.</p>
-<p>I've been trying to rely less on online models and run bigger ones locally.
-At home I have a PC with two RTX 4090s (let's call it Orthrus - the two-headed hound
-of Greek mythology), and for work I have a MacBook M5 with 32G of unified memory.</p>
-<p>Orthrus runs on Windows 11, because my kids play games all the time. I had a
-dual boot with Ubuntu, but their games ended up taking most of the two
-terabytes of disk.</p>
-<p>I am also a huge fan of RMD (rooms moving development): one hour in the kitchen
-sipping my coffee, two hours at my office desk, then the sofa. A fixed desktop
-tower is not for me.</p>
-<p>My first experiment was to run Qwen 3.8 27B with llama.app on Orthrus and use
-it from my laptop through pi. That model does the coding tasks, an online
-model like Opus does the orchestration, and the second RTX runs a FIM model for
-auto-completion in Neovim.</p>
-<p>When I talked about this on social networks, I got very strong feedback: use
-Strata with Qwen3.8-Flash-Next.</p>
-<p>Strata is an inference engine for MoE models like Qwen. Only the hot experts
-stay in VRAM, the rest goes to RAM, or even to disk. Experts are 90%+ of a MoE
-model's weights, so a 180B model like this one can run on a GPU with much less
-memory. Like my RTX 4090!</p>
-<p>It works on a laptop too, and I stumbled on
-this blog post doing
-exactly that: Qwen3.8-Flash-Next on a 32 GB Mac M4, faster than llama.cpp, at
-13.5 tok/s.</p>
-<p>That's too slow for how I use coding agents, but it's an interesting itch to
-scratch. A whole range of MoE models don't fit in a MacBook's unified memory and
-could run at a decent speed.</p>
-<p>Before committing to Strata, I looked at what llama.cpp, vLLM and Transformers
-do when a MoE model doesn't fit. Three questions matter: where do the experts
-live, where does the expert matmul run, and what moves on each token?</p>
-<p>llama.cpp maps the GGUF file with mmap and can keep the experts on the
-CPU (--cpu-moe, --n-cpu-moe N, -ot "exps=CPU", or --fit on to pick for
-you). Those experts are also computed on the CPU, so only the activations
-cross PCIe, never the weights. Great when the experts fit in RAM. When they
-don't, the page cache thrashes. A GPU expert cache (--moe-cache-mib) just
-landed, but it fragments the graph (2 splits per token become 50) and loses
-~10% even when everything fits.</p>
-<p>vLLM's --cpu-offload-gb N puts N GB of weights in pinned RAM, and kernels
-read them in place over PCIe. For a MoE layer, that's only the routed experts,
-but nothing is cached: a hot expert crosses PCIe again on every token, and
-there's no disk tier. By default the offloaded weights include dense layers,
-read on every token; --cpu-offload-params experts keeps it to the experts. That fits vLLM's big
-batches, which touch almost every expert anyway, less so one user on one GPU.</p>
-<p>Transformers offloads through Accelerate (device_map="auto",
-offload_folder), one module at a time: hooks copy its weights to the GPU
-before forward. For a MoE, that module is a layer's whole expert bank, so
-every token copies every expert of every offloaded layer to use 8 or 10 of them.
-No cache, no notion of routing. And on a Mac, CPU and GPU share the same memory,
-so "offload to CPU" frees nothing.</p>
-<p>I ran all of them on Qwen3.6-35B-A3B on one A10G (24 GB), with plenty of RAM,
-and Harry Mellor reran vLLM with better flags:</p>
-<p>Offloading only the experts doubles vLLM's speed, and FP8 helps on top (half
-the bytes per expert, more of the model on the GPU). vLLM's other offload
-backend, which copies groups of layers ahead of time, ran under 1 tok/s.</p>
-<p>If the experts fit in RAM, llama.cpp is hard to beat. If they don't, you have to
-stream only what the router picks, through a bounded cache, fast enough that the
-SSD is the bottleneck and not Python, ideally reusing the model's fast expert
-kernels. That's Qwen3.8-Flash-Next on a 32 GB Mac, and Transformers couldn't do
-it out of the box.</p>
-<p>Strata was already too slow for me on the laptop, and Transformers was not going
-to beat it anytime soon. But the Accelerate path was so far off that I wanted to
-try fixing offloading in Transformers itself, with the big model on my laptop as
-the target, knowing it would probably stay too slow for how I work.</p>
-<p>All of the code was built with AI: the Transformers PR, the model-specific
-package and the Metal kernels. My part was choosing what to try, reading the
-profiles, and deciding what to keep. Everything is in a Space:
-tarekziade/moe-expert-streaming.</p>
-<p>I started with OLMoE-1B-7B, which fits in memory, so I could compare every token
-with vanilla Transformers.</p>
-<p>First version: experts on disk, an LRU cache on the device, and a Python loop
-running one expert at a time. With every expert already cached, it did 10.1
-tok/s. Vanilla did ~32. The I/O was fine, my loop was not: vanilla uses
-grouped_mm, which runs all the experts of a layer in one kernel.</p>
-<p>The fix, and the key idea of this project, was to turn the cache into a slot
-pool: one preallocated device tensor shared by all layers, plus a per-layer
-table from expert id to slot. Remap the router's expert ids to slots and the
-pool looks like a regular expert bank, so grouped_mm runs on it as is. No
-custom expert matmul needed. That got it to 34.6 tok/s, against 38.1 for
-vanilla.</p>
-<p>I then turned the standalone loader into an option of from_pretrained, in
-huggingface/transformers#50717.
-To try it, install Transformers from that PR:</p>
-<p>Then, moving from OLMoE to the real target, Qwen3.8-Flash-Next:</p>
-<p>That repo
-holds the output of the project's
-conversion script:
-the dense weights, the experts quantized to 3 bits, and the n-gram table.</p>
-<p>Experts mapped to "disk" go through the streaming path instead of Accelerate's
-offload: the loader skips their tensors and MoE layers switch to an offloaded
-implementation. Misses are read by 8 I/O threads, one contiguous read per
-expert. The next two layers' routers run early on the current hidden states to
-guess which experts to prefetch. Experts can be quantized offline so reads are
-smaller. It works for MoE models with the standard experts layout.</p>
-<p>The API is still being discussed with the Transformers maintainers. The
-device_map form came out of that, and quantized experts will probably go
-through the per-layer quantization plan of
-#50245 rather than
-their own option.</p>
-<p>Qwen3.8-Flash-Next has 48 layers of 512 experts (10 active), 121 GB in FP8.
-Streaming them isn't enough: there's also a 51 GB n-gram embedding
-table that needs its own disk path. So:</p>
-<p>The conversion takes ~5 hours. After loading, it uses ~18 GiB, and a 6K prompt
-peaks at 25.4 GiB. That's about the limit: I have to close the browser, or macOS
-starts swapping.</p>
-<p>The model-specific bits (the n-gram table, Metal kernels) live in a small
-package, moe-expert-streaming,
-on top of the PR. The first version ran at about 10 tok/s.</p>
-<p>Then I installed Strata on the same M5, with the same prompts:</p>
-<p>Strata 0.1.60 used IQ3_XXS experts. Both ran greedy, with thinking, MTP and
-speculative drafts off, and 1,024-token prefill chunks. The full setup and raw
-results are on the Space's
-details page.</p>
-<p>I also tried vllm-metal, vLLM on
-Apple GPUs through MLX, which recently got expert offloading. It streams the
-routed experts from an MLX checkpoint through a bounded cache, like this
-project. But it can't run Qwen3.8-Flash-Next on 32 GB, for the n-gram reason
-above: only the experts are streamed, and the n-gram tables stay in memory.
-That's 32 GB in the MLX checkpoints on the Hub, before the ~5 GB of dense layers and any expert cache.</p>
-<p>Most of the time wasn't spent on experts. Here's what helped:</p>
-<p>Here's one MoE layer for one token, as it runs now:</p>
-<p>These are the final results after these optimizations on the same M5 with the same prompts:</p>
-<p>That's about 6% behind Strata on short decode, with slightly faster prefill,
-all through Transformers.</p>
-<p>Most of what's left is host round trips, ~10 ms per token. Waking up after a
-sync is only ~1 ms of that. The rest is the GPU running dry while Python queues
-the next layer. Strata queues the whole token's work up front, and the GPU waits
-on a Metal shared event at each layer while the host reads experts. PyTorch
-doesn't expose that. I tried to fake it with a kernel spinning on a flag the CPU
-writes, and the GPU took anywhere from a second to never to see the write. The
-real fix would be a native op on PyTorch's MPS stream, with a risk of hangs, so
-I haven't built it.</p>
-<p>It runs at ~14 tok/s, close to Strata, and it's still too slow for how I use
-coding agents. Orthrus keeps doing the real work.</p>
-<p>Transformers didn't beat Strata, and closing the last ~6% would take deeper
-changes in the stack, starting with control over that per-layer sync, which
-PyTorch doesn't give you today. The interesting part is how it got that
-close: streaming only the routed experts, a bounded cache that grouped_mm runs
-on as is, and a few targeted Metal kernels. There's no C++ extension in the
-project: just Python, Metal kernels compiled at runtime with
-torch.mps.compile_shader, and prebuilt kernels from the Hub.
-All the Metal kernels written for this experiment are now
-published on the Hub,
-and the project loads them from there.</p>
-<p>Beating Strata was never the only goal, though. Building this was a great way
-to learn how MoEs and LLMs work from a systems perspective: how sparse the
-routing really is, how much an expert cache buys you, where memory bandwidth
-goes per token, and how much time the host and the GPU spend waiting on each
-other. Transformers makes all of that easy to poke at, one module at a time.</p>
-<p>The generic expert streaming implementation is in
-huggingface/transformers#50717,
-and the benchmarks are in the Space.
-Feedback on the approach and the API is welcome.</p>
-<p>Thanks to Pedro, Lysandre and Arthur for their excellent feedback, and to Harry
-for helping test vLLM.</p>
-<p>Finally, thanks to Niko Veit for Strata.
-Strata set the bar for what's possible with expert streaming on consumer
-hardware, and having those numbers to chase is what pushed this work as far as
-it went.</p>
-<p>Generate text with Qwen3.8 using streamed experts</p>
-<p>Generate text with Qwen3.8 using streamed experts</p>
+                <p>This report covers hrev60317 through hrev60523.There was a Haiku coding sprint in Poland the first week of November; you can read all about it in PulkoMandy’s report. Since there’s no need to be redundant, this report omits most of the changes that were done at the coding sprint: you can just read the coding sprint report to learn about those.Also worth noting is that there are now a lot of changes appearing in Haiku that are due to developers noticing problems being fixed (or “fixed”, i.e. incorrectly, in many cases) in the pro-LLM forks of Haiku. While Haiku does not accept any LLM-generated code and all changes are thus hand-written, a bug is a bug no matter how it’s discovered, so we consider this “fair game”.But don’t take this as an invitation to post LLM-generated bug reports to the bug tracker or forums: while “LLM-generated” tests may be tolerated if they’re attached to tickets (they still won’t be allowed in the source tree), LLM-generated text (prose) is not allowed in bug reports or forum posts. If you have a problem that you are experiencing, then describe it in your own words; if you have a problem the LLM is ‘reporting’, but you can’t describe it in your own words (and especially if you don’t have anything showing it’s actually a practical problem), then please don’t file a ticket about it.With all that being said, on to the report!ApplicationsAutumnMeowMeow continued work on Terminal, updating and improving support for mouse events, fixing “bright” colors (the ones from the color scheme weren’t actually used), adjusting how bold text is handled, and more.apl cleaned up the HaikuDepot protocol schema generation rules, paving the way for some upcoming schema changes and implementing more validations. He also fixed a problem with its “system clock out of sync” message.waddlesplash fixed some problems with folder background images in Tracker, where they wouldn’t get loaded, drawn, or unloaded properly in many circumstances. He also fixed a potential use-after-free in the thumbnail generation code.nipos added support for setting the Deskbar to “mini mode” via its preflet (previously it was only possible to do this by dragging the Deskbar around.)jscipione implemented support for registering disk images by asking to open them with DriveSetup. (PulkoMandy came by later and fixed a logic error in the new code.)korli fixed the NTP implementation in Time’s accounting for network delay, and made it set the system time with microsecond accuracy.phoudoin fixed a number of crashes and other problems in TextSearch.Command line toolssleipbyte fixed listattr’s error messages when it can’t read all of an attribute’s data (and also added an implementation of listattr for the fs_shell used in the build system and for testing.)korli added support for dumping msghdr contents to strace.Kitslooncraz fixed a use-after-free leading to a crash in BMenuField.jackburton79 fixed a number of problems in the FFmpeg media add-on, including memory leaks, potential crashes, incorrect timestamps, and more.waddlesplash fixed some problems with handling of nested BPictures that were leading to crashes.waddlesplash completed and merged a change that had been started by X512 and jscipione to support multibyte (Unicode) shortcuts in menu items. This finally makes it possible for standard menus to have non-ASCII keyboard shortcut characters.waddlesplash introduced a new variant of BMessage::Unflatten that takes a size parameter. Previously, there were only two versions of this API: one that took a raw buffer (void*), and one that took a BDataIO, going all the way back to BeOS. The BDataIO version did bounds checking, as if there wasn’t enough message data in the BDataIO, it would error out; but if the raw buffer had less data than the message header claimed to have, we would overrun the buffer and crash (or cause other problems.) After introducing the new API call, he updated most places across the source tree that used the raw-buffer version to use the new one, and then marked the old one deprecated, so that compiler warnings (or errors) will be generated if it’s attempted to be used. He also made a number of other cleanups and error handling fixes to the BMessage implementation, as well as some fixes to BDataIO’s convenience routines.nipos, following the Unflatten changes, came by and adjusted a lot of code to use BStackOrHeapArray instead of the stack or heap directly, improving efficiency and error handling or making code much simpler in many cases.waddlesplash fixed some signal handling problems in the Network Kit, fixing some long-standing issues with pkgman’s download operations.axeld fixed a buffer sizing problem in the “driver settings” format parser.waddlesplash made some changes towards support for live font changes.phoudoin reworked the Print Preview window to use layouts and a toolbar.phoudoin fixed a keymap-handling regression that was breaking window management shortcuts.Serversphoudoin changed the “Line Printer” print add-on to use the Layout Kit for its setup window.jscipione made Shift+Opt+Tab go backwards through a set of stacked windows.X512 fixed some drawing artifacts in app_server’s drawing engine.waddlesplash fixed some flag mixups that were causing bitmap tiling to behave incorrectly in app_server.waddlesplash reworked how the block_thread syscall (which is used to implement userland rwlocks) operates, fixing a number of error conditions and other problems.waddlesplash dropped the MD5 implementation that was specific to the POP3 and SMTP implementations, and used a generic shared one instead. This seems to have fixed a number of problems, as the mail MD5 implementation was old and used incorrect types for 64-bit machines. He also fixed some problems with error handling in the SMTP implementation.waddlesplash added an internal API to fetch boolean safe-mode options, and refactored most things that were fetching them manually to use the new simple API. He then changed app_server to use the API to detect when safe-mode is enabled, and not load decorator add-ons in that case.kallisti5 adjusted the icons of some more servers, including the Bluetooth and Keystore servers, to look more like that of the other servers.k32n13 fixed subpixel ordering in some blending routines in app_server, fixing some rendering problems visible in various applications.phoudoin fixed some problems, some with SysEx buffers, in the MIDI server, and also added device:product to MIDI endpoint properties when available.korli fixed some problems with environment management in launch_daemon.nathan242 fixed cursors jumping after a 2-finger touchpad scroll.File systemssleipbyte fixed reading attributes on XFS, added support for the kernel’s “entry cache” (to speed up file lookups), implemented support for “large extents”, and fixed some memory leaks.Jim906 fixed the handling of non-ASCII filename and label characters on FAT. mattlacey came by later and fixed a buffer management problem.waddlesplash fixed the handling of the root node’s reference count in RAMFS, fixing unmount.Some more of the old changes from axeld made while working towards resize support for BFS were merged.korli fixed a problem in the EXT2/3/4 driver related to allocating space in a corner case.waddlesplash fixed a number of problems with handling incorrectly sized keys (e.g. B_INT32_TYPE that’s not 4 bytes) in the generic query code and also BFS’s index management, fixing a number of potential (or actual) problems that could result in index corruption or mishandled queries. In the process, he discovered and fixed a missing reset in a “revert changes on failure” codepath that could’ve caused disk corruption in some rare circumstances.Driverswaddlesplash fixed some logic errors or race conditions in the HDA, PS/2 drivers, USB & PC serial, and other drivers (and the kernel itself, too).waddlesplash, following a problem reported by X512 from the RISC-V port, refactored how PCI configuration is accessed during bus initialization, fixing problems on non-x86 systems. He also fixed a problem where it wrote to status bits that were read-only, which some PCI implementations appear to have rejected as invalid, leading to apparent boot failures.waddlesplash synchronized NVMM with upstream, bringing in some fixes and reducing the number of #ifdef __HAIKU__ blocks, as upstream has made adjustments to be more OS-agnostic in response to Haiku’s needs. He also fixed a race condition that was leading to KDLs especially on Intel systems.korli fixed some problems in the UNIX domain sockets implementation, bringing it more in line with the POSIX specification and also behaviors from other OSes. He also implemented support for MSG_CTRUNC.korli fixed an incorrect handling of ancillary data in the UDP module.korli implemented support for ICMPv6 error replies, based on the ICMP implementation. He fixed some other issues in the ICMPv6 module, too.waddlesplash fixed some memory leaks in the FreeBSD compatibility layer’s buffer management.jackburton79 fixed “scan done” notifications not being sent from OpenBSD WiFi drivers. They now are, fixing auto-join on that hardware. waddlesplash adjusted the scan logic to avoid unnecessary scans in many cases, improving performance.X512 fixed a NULL dereference when trying to read data from a SCSI device with no media present.jackburton79 fixed some problems with brightness control in the intel_extreme driver. korli also applied some fixes to it.waddlesplash made a number of fixes to the ACPI bus manager and drivers, including to ignore devices that don’t have a “Functioning” status.phoudoin fixed a missing bounds check in the XHCI driver.phoudoin fixed a memory leak in an error case in the ARP module. waddlesplash fixed some buffer management issues, and also fixed updating ARP cache entries if we get newer information.waddlesplash improved UDP performance by avoiding buffer copies in most cases.libroot & kernelwaddlesplash made a variety of fixes to O_CLOEXEC handling in the kernel and some userspace applications, fixing various race conditions.waddlesplash added some more debug assertions in a variety of different parts of the kernel, to catch potential bugs (or which would have caught potential bugs that were fixed recently.)waddlesplash fixed the device manager re-initating device probes before its initialization was complete, fixing boot failures on some devices. phoudoin fixed some problems with how the device manager was iterating over child nodes. korli fixed a problem with device removal.waddlesplash implemented calibration for the TSC (the main system monotonic clock on x86) via the HPET (another x86 timing facility, one that comes with its calibration pre-defined.) This means that on most systems, the legacy “PIT” timer won’t ever be used for calibration now, potentially improving behavior on more recent x86 systems where such legacy functions seem to be being phased out.waddlesplash fixed some page state management issues in VMCache, fixing some KDLs. He also fixed some problems with cache management in set_memory_protection and madvise.waddlesplash applied some fixes to signal handling, including FPU state handling on x86_64; however, after discovering that the kernel did not properly validate signal frames modifed by userspace code, he instead refactored the kernel portion of the signal handler to do most of its work in userspace instead. This means that instead of invalid signal frames crashing the kernel or causing process termination immediately, now they’ll trigger SIGSEGV, potentially allowing the application to recover. This matches the behavior seen on Linux and elsewhere, and besides being much safer, it’s also more performant than doing signal restoration in the kernel, where more data has to be copied back from userland in order to do it. For the moment, this refactor was only done on x86_64, but there’s an open ticket about doing it on other architectures (including 32-bit x86.)korli continued work on implementing support for binaries with GNU hash and without SysV hash tables, adding support to various runtime_loader functions for this case.waddlesplash fixed a “bootloader hangs until a key is pressed” regression seen on some x86 BIOS hardware, by porting over some code from the EFI loader.korli fixed pipe (FIFO) creation hanging when the file descriptors table was full, instead of erroring out.waddlesplash added some size overflow detection to the guarded (debug) heap.waddlesplash refactored the CPUSet class into a generic FixedSizeBitmap<>, which korli then used to implement support for more than 64 I/O APIC entries on x86.waddlesplash fixed some race conditions in locale initialization in libroot.axeld adjusted the file data writing system to not delay writing data forever, even if there’s only a small amount of it to be written.waddlesplash added or improved a variety of permissions, validity, and access checks to the kernel and various drivers, and also fixed a number of bugs some of these uncovered (or would’ve uncovered, if they’d been implemented before now.)waddlesplash fixed a bug in the poll implementation that allowed it to return flags the client application hadn’t set, triggering problems in libevent.waddlesplash implemented alignment for thread-local-storage blocks in the runtime_loader.waddlesplash made malloc usable after vfork (which on Haiku isn’t a real vfork, but just a reduced fork), as exec needs it at present. He also fixed some other logic errors and locking order problems in malloc, and also in runtime_loader.waddlesplash fixed some inconsistencies and cleaned up some code with enabling some CPU features on x86 during the boot process.waddlesplash fixed a variety of problems with thread affinity and CPU enabling/disabling in the thread scheduler. This makes both of these operations much more reliable; however, it appears there’s still more to be done here.waddlesplash fixed a vnode mixup when deleting files that was leading to worse performance.waddlesplash made the kernel ELF loader for userspace programs use less areas, fixing some problems in corner cases.korli made the posix_spawn implementation handle EINTR better. He also adjusted sigaction’s behavior to be more in line with what other OSes do, improving the behavior of POSIX_SPAWN_SETSIGDEF.waddlesplash added some checks that significantly improve memcpy performance on AMD CPUs in some non-optimal cases (while unfortunately reducing it a bit on some Intel CPUs; in the future, we will likely want to provide CPU-specific memcpy implementations.) He also adjusted the generic (architecture-independent) memcpy and memset routines to be better optimizable by GCC, and made the ARM port use them (as it doesn’t have anything better right now.)waddlesplash fixed a KDL or hang that could occur on low-memory conditions when trying to reserve memory.waddlesplash fixed some incorrect handling of vsnprintf’s return values in libroot, which return the number of bytes it would’ve written at most, which could be larger than the buffer size if the buffer was too small.Build systemwaddlesplash fixed some error handling problems in the libroot_build compatibility library, fixing some spurious build failures.KapiX continued work on modernizing the test suite, refactoring the tests for BApplication, BClipboard, BCursor, BLooper, BHandler, BMessage, and BRoster. He also fixed a number of bugs in the testsuite uncovered while experimenting with it.Various developers, including waddlesplash, X512, and others, made fixes to improve GCC 15 compatibility and fix warnings and errors.waddlesplash fixed some definition flags not being properly set on some kernel headers.waddlesplash implemented proper bounce buffering in the EFI loader’s I/O operations, fixing stack overflows on some RISC-V devices.rogan297 (a new contributor!) fixed an incorrect error check in the fs_shell leading to spurious errors creating files.Documentationphoudoin removed some redundant information and made some updates to the MIDI Kit documentation.ARM, RISC-V, SPARCDigitalBox98 fixed some problems with ARM64 on the Raspberry Pi 4, getting us into the kernel (and with SMP support, too), but we can’t currently mount a boot device, though they also did some work to improve SDHCI support.Whew, that was a lot!Yes, and December’s shaping up to be even bigger! At time of writing, I’m at around 300 commits over the past 30 days (371 total for all of November and December so far), mostly due to the sheer number of bugs that are being discovered by LLMs. (This might be some kind of personal record, but I haven’t checked.)At the beginning, we were mostly keeping up with the stream of LLM-discovered bugs, but at this point we’re falling behind somewhat. I suppose that was to be expected, seeing as there’s a lot of people generating changes with LLMs on the various forks now, and while a lot of the bugs are small and can be knocked out quickly, some are larger and require careful analysis, testing, and more significant changes.On the whole, I don’t think we should be too worried about all this. There can only be a finite amount of bugs in any given line of code, and while we’re seeing a steady stream of them now, eventually it’ll calm down, I expect; and if you came to Haiku to try and escape the “grind” of such things, then feel free to ignore all of that; after all, since I’m paid to work on Haiku, doing the “boring stuff” is somewhat part of my ‘job description’, so that everyone else can spend more time doing the “fun stuff”. :)I also don’t think we should worry too much about being “left behind” or becoming “irrelevant” (was Haiku ever “relevant” in the first place?). Haiku is an operating system targeted at “personal computing”, as our mission statement on our homepage says; and ceding development to machines, even for minor patches and bugfixes, sounds rather “impersonal” to me (besides all the other concerns, of course.) Code can be a form of human art, too, not just a sort of “magic incantation” used to “get things done”. I think as long as there are people who think that way, then there’ll be a place for software projects that radically restrict LLM (or any other “AI” technology)’s involvement in their development, and remain “by humans and for humans”.Thanks to all who contribute to Haiku, and especially those donors who make my contract possible!</p>
+<p>This report covers hrev60317 through hrev60523.</p>
+<p>There was a Haiku coding sprint in Poland the first week of November; you can read all about it in PulkoMandy’s report. Since there’s no need to be redundant, this report omits most of the changes that were done at the coding sprint: you can just read the coding sprint report to learn about those.</p>
+<p>Also worth noting is that there are now a lot of changes appearing in Haiku that are due to developers noticing problems being fixed (or “fixed”, i.e. incorrectly, in many cases) in the pro-LLM forks of Haiku. While Haiku does not accept any LLM-generated code and all changes are thus hand-written, a bug is a bug no matter how it’s discovered, so we consider this “fair game”.</p>
+<p>But don’t take this as an invitation to post LLM-generated bug reports to the bug tracker or forums: while “LLM-generated” tests may be tolerated if they’re attached to tickets (they still won’t be allowed in the source tree), LLM-generated text (prose) is not allowed in bug reports or forum posts. If you have a problem that you are experiencing, then describe it in your own words; if you have a problem the LLM is ‘reporting’, but you can’t describe it in your own words (and especially if you don’t have anything showing it’s actually a practical problem), then please don’t file a ticket about it.</p>
+<p>With all that being said, on to the report!</p>
+<p>AutumnMeowMeow continued work on Terminal, updating and improving support for mouse events, fixing “bright” colors (the ones from the color scheme weren’t actually used), adjusting how bold text is handled, and more.</p>
+<p>apl cleaned up the HaikuDepot protocol schema generation rules, paving the way for some upcoming schema changes and implementing more validations. He also fixed a problem with its “system clock out of sync” message.</p>
+<p>waddlesplash fixed some problems with folder background images in Tracker, where they wouldn’t get loaded, drawn, or unloaded properly in many circumstances. He also fixed a potential use-after-free in the thumbnail generation code.</p>
+<p>nipos added support for setting the Deskbar to “mini mode” via its preflet (previously it was only possible to do this by dragging the Deskbar around.)</p>
+<p>jscipione implemented support for registering disk images by asking to open them with DriveSetup. (PulkoMandy came by later and fixed a logic error in the new code.)</p>
+<p>korli fixed the NTP implementation in Time’s accounting for network delay, and made it set the system time with microsecond accuracy.</p>
+<p>phoudoin fixed a number of crashes and other problems in TextSearch.</p>
+<p>sleipbyte fixed listattr’s error messages when it can’t read all of an attribute’s data (and also added an implementation of listattr for the fs_shell used in the build system and for testing.)</p>
+<p>korli added support for dumping msghdr contents to strace.</p>
+<p>looncraz fixed a use-after-free leading to a crash in BMenuField.</p>
+<p>jackburton79 fixed a number of problems in the FFmpeg media add-on, including memory leaks, potential crashes, incorrect timestamps, and more.</p>
+<p>waddlesplash fixed some problems with handling of nested BPictures that were leading to crashes.</p>
+<p>waddlesplash completed and merged a change that had been started by X512 and jscipione to support multibyte (Unicode) shortcuts in menu items. This finally makes it possible for standard menus to have non-ASCII keyboard shortcut characters.</p>
+<p>waddlesplash introduced a new variant of BMessage::Unflatten that takes a size parameter. Previously, there were only two versions of this API: one that took a raw buffer (void*), and one that took a BDataIO, going all the way back to BeOS. The BDataIO version did bounds checking, as if there wasn’t enough message data in the BDataIO, it would error out; but if the raw buffer had less data than the message header claimed to have, we would overrun the buffer and crash (or cause other problems.) After introducing the new API call, he updated most places across the source tree that used the raw-buffer version to use the new one, and then marked the old one deprecated, so that compiler warnings (or errors) will be generated if it’s attempted to be used. He also made a number of other cleanups and error handling fixes to the BMessage implementation, as well as some fixes to BDataIO’s convenience routines.</p>
+<p>nipos, following the Unflatten changes, came by and adjusted a lot of code to use BStackOrHeapArray instead of the stack or heap directly, improving efficiency and error handling or making code much simpler in many cases.</p>
+<p>waddlesplash fixed some signal handling problems in the Network Kit, fixing some long-standing issues with pkgman’s download operations.</p>
+<p>axeld fixed a buffer sizing problem in the “driver settings” format parser.</p>
+<p>waddlesplash made some changes towards support for live font changes.</p>
+<p>phoudoin reworked the Print Preview window to use layouts and a toolbar.</p>
+<p>phoudoin fixed a keymap-handling regression that was breaking window management shortcuts.</p>
+<p>phoudoin changed the “Line Printer” print add-on to use the Layout Kit for its setup window.</p>
+<p>jscipione made Shift+Opt+Tab go backwards through a set of stacked windows.</p>
+<p>X512 fixed some drawing artifacts in app_server’s drawing engine.</p>
+<p>waddlesplash fixed some flag mixups that were causing bitmap tiling to behave incorrectly in app_server.</p>
+<p>waddlesplash reworked how the block_thread syscall (which is used to implement userland rwlocks) operates, fixing a number of error conditions and other problems.</p>
+<p>waddlesplash dropped the MD5 implementation that was specific to the POP3 and SMTP implementations, and used a generic shared one instead. This seems to have fixed a number of problems, as the mail MD5 implementation was old and used incorrect types for 64-bit machines. He also fixed some problems with error handling in the SMTP implementation.</p>
+<p>waddlesplash added an internal API to fetch boolean safe-mode options, and refactored most things that were fetching them manually to use the new simple API. He then changed app_server to use the API to detect when safe-mode is enabled, and not load decorator add-ons in that case.</p>
+<p>kallisti5 adjusted the icons of some more servers, including the Bluetooth and Keystore servers, to look more like that of the other servers.</p>
+<p>k32n13 fixed subpixel ordering in some blending routines in app_server, fixing some rendering problems visible in various applications.</p>
+<p>phoudoin fixed some problems, some with SysEx buffers, in the MIDI server, and also added device:product to MIDI endpoint properties when available.</p>
+<p>korli fixed some problems with environment management in launch_daemon.</p>
+<p>nathan242 fixed cursors jumping after a 2-finger touchpad scroll.</p>
+<p>sleipbyte fixed reading attributes on XFS, added support for the kernel’s “entry cache” (to speed up file lookups), implemented support for “large extents”, and fixed some memory leaks.</p>
+<p>Jim906 fixed the handling of non-ASCII filename and label characters on FAT. mattlacey came by later and fixed a buffer management problem.</p>
+<p>waddlesplash fixed the handling of the root node’s reference count in RAMFS, fixing unmount.</p>
+<p>Some more of the old changes from axeld made while working towards resize support for BFS were merged.</p>
+<p>korli fixed a problem in the EXT2/3/4 driver related to allocating space in a corner case.</p>
+<p>waddlesplash fixed a number of problems with handling incorrectly sized keys (e.g. B_INT32_TYPE that’s not 4 bytes) in the generic query code and also BFS’s index management, fixing a number of potential (or actual) problems that could result in index corruption or mishandled queries. In the process, he discovered and fixed a missing reset in a “revert changes on failure” codepath that could’ve caused disk corruption in some rare circumstances.</p>
+<p>waddlesplash fixed some logic errors or race conditions in the HDA, PS/2 drivers, USB & PC serial, and other drivers (and the kernel itself, too).</p>
+<p>waddlesplash, following a problem reported by X512 from the RISC-V port, refactored how PCI configuration is accessed during bus initialization, fixing problems on non-x86 systems. He also fixed a problem where it wrote to status bits that were read-only, which some PCI implementations appear to have rejected as invalid, leading to apparent boot failures.</p>
+<p>waddlesplash synchronized NVMM with upstream, bringing in some fixes and reducing the number of #ifdef __HAIKU__ blocks, as upstream has made adjustments to be more OS-agnostic in response to Haiku’s needs. He also fixed a race condition that was leading to KDLs especially on Intel systems.</p>
+<p>korli fixed some problems in the UNIX domain sockets implementation, bringing it more in line with the POSIX specification and also behaviors from other OSes. He also implemented support for MSG_CTRUNC.</p>
+<p>korli fixed an incorrect handling of ancillary data in the UDP module.</p>
+<p>korli implemented support for ICMPv6 error replies, based on the ICMP implementation. He fixed some other issues in the ICMPv6 module, too.</p>
+<p>waddlesplash fixed some memory leaks in the FreeBSD compatibility layer’s buffer management.</p>
+<p>jackburton79 fixed “scan done” notifications not being sent from OpenBSD WiFi drivers. They now are, fixing auto-join on that hardware. waddlesplash adjusted the scan logic to avoid unnecessary scans in many cases, improving performance.</p>
+<p>X512 fixed a NULL dereference when trying to read data from a SCSI device with no media present.</p>
+<p>jackburton79 fixed some problems with brightness control in the intel_extreme driver. korli also applied some fixes to it.</p>
+<p>waddlesplash made a number of fixes to the ACPI bus manager and drivers, including to ignore devices that don’t have a “Functioning” status.</p>
+<p>phoudoin fixed a missing bounds check in the XHCI driver.</p>
+<p>phoudoin fixed a memory leak in an error case in the ARP module. waddlesplash fixed some buffer management issues, and also fixed updating ARP cache entries if we get newer information.</p>
+<p>waddlesplash improved UDP performance by avoiding buffer copies in most cases.</p>
+<p>waddlesplash made a variety of fixes to O_CLOEXEC handling in the kernel and some userspace applications, fixing various race conditions.</p>
+<p>waddlesplash added some more debug assertions in a variety of different parts of the kernel, to catch potential bugs (or which would have caught potential bugs that were fixed recently.)</p>
+<p>waddlesplash fixed the device manager re-initating device probes before its initialization was complete, fixing boot failures on some devices. phoudoin fixed some problems with how the device manager was iterating over child nodes. korli fixed a problem with device removal.</p>
+<p>waddlesplash implemented calibration for the TSC (the main system monotonic clock on x86) via the HPET (another x86 timing facility, one that comes with its calibration pre-defined.) This means that on most systems, the legacy “PIT” timer won’t ever be used for calibration now, potentially improving behavior on more recent x86 systems where such legacy functions seem to be being phased out.</p>
+<p>waddlesplash fixed some page state management issues in VMCache, fixing some KDLs. He also fixed some problems with cache management in set_memory_protection and madvise.</p>
+<p>waddlesplash applied some fixes to signal handling, including FPU state handling on x86_64; however, after discovering that the kernel did not properly validate signal frames modifed by userspace code, he instead refactored the kernel portion of the signal handler to do most of its work in userspace instead. This means that instead of invalid signal frames crashing the kernel or causing process termination immediately, now they’ll trigger SIGSEGV, potentially allowing the application to recover. This matches the behavior seen on Linux and elsewhere, and besides being much safer, it’s also more performant than doing signal restoration in the kernel, where more data has to be copied back from userland in order to do it. For the moment, this refactor was only done on x86_64, but there’s an open ticket about doing it on other architectures (including 32-bit x86.)</p>
+<p>korli continued work on implementing support for binaries with GNU hash and without SysV hash tables, adding support to various runtime_loader functions for this case.</p>
+<p>waddlesplash fixed a “bootloader hangs until a key is pressed” regression seen on some x86 BIOS hardware, by porting over some code from the EFI loader.</p>
+<p>korli fixed pipe (FIFO) creation hanging when the file descriptors table was full, instead of erroring out.</p>
+<p>waddlesplash added some size overflow detection to the guarded (debug) heap.</p>
+<p>waddlesplash refactored the CPUSet class into a generic FixedSizeBitmap<>, which korli then used to implement support for more than 64 I/O APIC entries on x86.</p>
+<p>waddlesplash fixed some race conditions in locale initialization in libroot.</p>
+<p>axeld adjusted the file data writing system to not delay writing data forever, even if there’s only a small amount of it to be written.</p>
+<p>waddlesplash added or improved a variety of permissions, validity, and access checks to the kernel and various drivers, and also fixed a number of bugs some of these uncovered (or would’ve uncovered, if they’d been implemented before now.)</p>
+<p>waddlesplash fixed a bug in the poll implementation that allowed it to return flags the client application hadn’t set, triggering problems in libevent.</p>
+<p>waddlesplash implemented alignment for thread-local-storage blocks in the runtime_loader.</p>
+<p>waddlesplash made malloc usable after vfork (which on Haiku isn’t a real vfork, but just a reduced fork), as exec needs it at present. He also fixed some other logic errors and locking order problems in malloc, and also in runtime_loader.</p>
+<p>waddlesplash fixed some inconsistencies and cleaned up some code with enabling some CPU features on x86 during the boot process.</p>
+<p>waddlesplash fixed a variety of problems with thread affinity and CPU enabling/disabling in the thread scheduler. This makes both of these operations much more reliable; however, it appears there’s still more to be done here.</p>
+<p>waddlesplash fixed a vnode mixup when deleting files that was leading to worse performance.</p>
+<p>waddlesplash made the kernel ELF loader for userspace programs use less areas, fixing some problems in corner cases.</p>
+<p>korli made the posix_spawn implementation handle EINTR better. He also adjusted sigaction’s behavior to be more in line with what other OSes do, improving the behavior of POSIX_SPAWN_SETSIGDEF.</p>
+<p>waddlesplash added some checks that significantly improve memcpy performance on AMD CPUs in some non-optimal cases (while unfortunately reducing it a bit on some Intel CPUs; in the future, we will likely want to provide CPU-specific memcpy implementations.) He also adjusted the generic (architecture-independent) memcpy and memset routines to be better optimizable by GCC, and made the ARM port use them (as it doesn’t have anything better right now.)</p>
+<p>waddlesplash fixed a KDL or hang that could occur on low-memory conditions when trying to reserve memory.</p>
+<p>waddlesplash fixed some incorrect handling of vsnprintf’s return values in libroot, which return the number of bytes it would’ve written at most, which could be larger than the buffer size if the buffer was too small.</p>
+<p>waddlesplash fixed some error handling problems in the libroot_build compatibility library, fixing some spurious build failures.</p>
+<p>KapiX continued work on modernizing the test suite, refactoring the tests for BApplication, BClipboard, BCursor, BLooper, BHandler, BMessage, and BRoster. He also fixed a number of bugs in the testsuite uncovered while experimenting with it.</p>
+<p>Various developers, including waddlesplash, X512, and others, made fixes to improve GCC 15 compatibility and fix warnings and errors.</p>
+<p>waddlesplash fixed some definition flags not being properly set on some kernel headers.</p>
+<p>waddlesplash implemented proper bounce buffering in the EFI loader’s I/O operations, fixing stack overflows on some RISC-V devices.</p>
+<p>rogan297 (a new contributor!) fixed an incorrect error check in the fs_shell leading to spurious errors creating files.</p>
+<p>phoudoin removed some redundant information and made some updates to the MIDI Kit documentation.</p>
+<p>DigitalBox98 fixed some problems with ARM64 on the Raspberry Pi 4, getting us into the kernel (and with SMP support, too), but we can’t currently mount a boot device, though they also did some work to improve SDHCI support.</p>
+<p>Yes, and December’s shaping up to be even bigger! At time of writing, I’m at around 300 commits over the past 30 days (371 total for all of November and December so far), mostly due to the sheer number of bugs that are being discovered by LLMs. (This might be some kind of personal record, but I haven’t checked.)</p>
+<p>At the beginning, we were mostly keeping up with the stream of LLM-discovered bugs, but at this point we’re falling behind somewhat. I suppose that was to be expected, seeing as there’s a lot of people generating changes with LLMs on the various forks now, and while a lot of the bugs are small and can be knocked out quickly, some are larger and require careful analysis, testing, and more significant changes.</p>
+<p>On the whole, I don’t think we should be too worried about all this. There can only be a finite amount of bugs in any given line of code, and while we’re seeing a steady stream of them now, eventually it’ll calm down, I expect; and if you came to Haiku to try and escape the “grind” of such things, then feel free to ignore all of that; after all, since I’m paid to work on Haiku, doing the “boring stuff” is somewhat part of my ‘job description’, so that everyone else can spend more time doing the “fun stuff”. :)</p>
+<p>I also don’t think we should worry too much about being “left behind” or becoming “irrelevant” (was Haiku ever “relevant” in the first place?). Haiku is an operating system targeted at “personal computing”, as our mission statement on our homepage says; and ceding development to machines, even for minor patches and bugfixes, sounds rather “impersonal” to me (besides all the other concerns, of course.) Code can be a form of human art, too, not just a sort of “magic incantation” used to “get things done”. I think as long as there are people who think that way, then there’ll be a place for software projects that radically restrict LLM (or any other “AI” technology)’s involvement in their development, and remain “by humans and for humans”.</p>
+<p>Thanks to all who contribute to Haiku, and especially those donors who make my contract possible!</p>
+<p>© 2001-2026 Haiku, Inc. — Haiku® and the HAIKU logo® are registered trademarks of Haiku, Inc.</p>
+<p>Main feed |
+Blog-O-Sphere feed |
+Community policies |
+Twitter |
+Mastodon |
+LinkedIn</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://huggingface.co/blog/moe-expert-streaming" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.haiku-os.org/blog/waddlesplash/2026-12-14-haiku_activity_contract_report_november_2026/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
