@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Writing a debugger for ArkScript</title>
+    <title>Security updates for Tuesday</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9818.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,78 +15,24 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Writing a debugger for ArkScript</h1>
+        <h1>Security updates for Tuesday</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-17</p>
         
         <div class="article-body">
-            <img src="https://lexp.lt/og-image.png" alt="Writing a debugger for ArkScript" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://lexp.lt/og-image.png" alt="Writing a debugger for ArkScript" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            
+            
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>In February 2024, I first discussed adding a debugger to ArkScript with other devs that were involved in the project at
-that time. I didn’t know where to start or how it should work ; and about two years later this is now done.</p>
-<p>With an ideal debugger, I’d like to be able</p>
-<p>If we want to place breakpoints everywhere in our code (either at runtime when the debugger is running, or when writing
-code), it has to be a special instruction that won’t push anything to the stack, to avoid messing up calls:</p>
-<p>We wouldn’t want to be passing 4 arguments to foo, but instead trigger a breakpoint while passing arguments to foo.</p>
-<p>Breakpoints should also take (an optional) boolean argument, to be able to conditionally trigger them.To me, this should be a basic feature of any debugger: maybe I always want to trigger a breakpoint, or only inside a
-while loop when a counter is over 5 and below 10, or inside a function being called from all over my code but only
-with a specific set of arguments. This helps a lot when debugging, because I don’t want to waste time skipping
-breakpoints until I find the call I’m interested in (and sometimes miss it, forcing me to start all over again): I want
-to focus on the weirdness of my code and the bugs.</p>
-<p>In the current implementation, BREAKPOINT instructions are always emitted, and the VM skips them if the debugger
-wasn’t enabled via the CLI flag. I might compile breakpoints only if -fdebugger is passed in the future, to avoid
-computing unused conditions that would slow down code.</p>
-<p>Another important thing is that enabling the debugger won’t disable optimisation passes, IR would still be optimised,
-unused code would still be pruned, which is something other languages wouldn’t do. When you are tracking down a bug, it
-sometimes only happen in a given configuration, and disabling every optimisation might make the bug go away, and thus
-harder to track down.</p>
-<p>Passing -fdebugger to the CLI would allow the VM to create and use a Debugger object which would know everything
-about the current execution state of the VM:</p>
-<p>We should create only one debugger in the VM, and only on demand. Plus, since the debugger will most probably have to
-push values on the stack, create variables, call functions… we will have to save the VM state from before the debugger
-is called using m_debugger->saveState(context) (this is also done by the constructor of the debugger). This way, we
-can go back to the normal VM state (instruction, page and stack pointers, as well as locals and closures) after the
-debugger gives control back to the VM, using m_debugger->resetContextToSavedState(context).</p>
-<p>Done this way, it is very easy to test the BREAKPOINT instruction with a nearly empty Debugger class that prints the
-context and reset an ExecutionContext:</p>
-<p>This seems identical to the breakpoint logic: catch C++ exceptions, display backtrace, launch debugger. However, there
-is a subtlety: the VM::backtrace() would traverse the stack, roll back the instruction and page pointers, and remove
-values from the stack to create a stack trace with all the function calls.</p>
-<p>Thus, we need to save the execution state before computing the backtrace, and reset the context to the saved state
-after. This is something that can easily be done, since popping a value from ArkScript’s VM stack doesn’t remove
-anything but returns a pointer to an element in an array, and decrement the stack pointer!</p>
-<p>We can now get to the heart of the debugger: we hit an error, and we want to inspect the current VM state using code!</p>
-<p>To achieve that goal, we need to be able to compile code given by the user that can reference live variables, which is
-tricky since we potentially do not have access to the original source code, and also we wouldn’t want to trigger a
-complete recompilation of all the user’s code, adding the debugger code to it!</p>
-<p>That’s why I introduced partial compilation: since the debugger has access to the entirety of the VM, it has also access
-to all the symbols and constants that are currently used, which we can use when compiling code:</p>
-<p>Execution itself is very easy: like the REPL, we just have to reset the instruction and page pointers to point to our
-newly compiled code, and run the VM:</p>
-<p>The magic happens on line 12, we have compiled the code entered in the debugger, using the symbols of the script to have
-everything align neatly, so that the compiled code is valid and will be able to reach live variables. We now have to
-add the compiled code to the running code, as a new bytecode page (which represents a function).</p>
-<p>What we have to do to get our code to run is to add it to a big contiguous chunk of bytecode, potentially register some
-new symbols and values, and… that’s it! Running the code is as simple as jumping to the first added page, which is
-done on line 7.</p>
-<p>We can now run code pretty easily, inspect our code with code. But we still can’t access the virtual machine inner
-workings, like the stack, the locals, the pointers’ values!</p>
-<p>That’s something I solved with a custom prompt() function, asking the user for code… or for a debugger command:</p>
-<p>We can ask how many lines of text we need to the user (until the parens are balanced for example), and if a line matches
-a registered command, we can run it with the needed context!</p>
-<p>That makes a decent framework of tools to catch bugs and understand them, and adding more commands is made easy, as they
-are all objects with a shared interface:</p>
-<p>is_exact with require matching the entire command line as one of the names if true, otherwise we’ll try to match
-only a prefix, like stack 5 will match the command with a name stack, and the remaining text will be passed as
-args, separated by spaces. I basically wrote a small parser to implement a small language for the debugger of
-another language, ArkScript. Yes, I like implementing programming languages.</p>
-<p>trace displays the last n instructions executed by the virtual machine, stored in a queue to avoid storing millions
-of instructions in a vector. We only store the last 4096 last executed instructions, and only if the debugger is active!
-That way, when the debugger isn’t needed, the VM can avoid some useless work.</p>
-<p>The next goals will be, in no particular order:</p>
+                <p><https://lists.sr.ht/~hallyn/shadow/%3CayEjuFdYT7j0_IQ_@de...>
+
+<https://github.com/shadow-maint/shadow/pull/1841></p>
+<p><https://github.com/shadow-maint/shadow/pull/1841></p>
+<p>Copyright © 2026, Eklektix, Inc.
+            
+            Comments and public postings are copyrighted by their creators.
+            Linux  is a registered trademark of Linus Torvalds</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://lexp.lt/posts/writing_a_debugger_for_arkscript/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://lwn.net/Articles/1114183/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Google AI Studio: Publish more, see your data, track usage</title>
+    <title>Correct Software II: What Went Wrong</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9881.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,26 +15,40 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Google AI Studio: Publish more, see your data, track usage</h1>
+        <h1>Correct Software II: What Went Wrong</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-17</p>
         
         <div class="article-body">
-            <img src="https://storage.googleapis.com/gweb-developer-goog-blog-assets/images/Hero_Image.2e16d0ba.fill-1200x600.png" alt="Google AI Studio: Publish more, see your data, track usage" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://storage.googleapis.com/gweb-developer-goog-blog-assets/images/Hero_Image.2e16d0ba.fill-1200x600.png" alt="Google AI Studio: Publish more, see your data, track usage" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            
+            
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Today, we are rolling out three updates in Google AI Studio for builders taking apps from prompt to production:</p>
-<p>Link to Youtube Video
-          (visible only when JS is disabled)</p>
-<p>Now, eligible Google Cloud Starter Tier accounts can publish up to 10 live apps to Cloud Run at no cost in Google AI Studio, up from 2. Keep multiple active tools, demos, and production experiments online side by side as you ship new ideas. When an app is ready to share, click Publish in Google AI Studio to deploy it to Cloud Run and get a live link.</p>
-<p>For any app backed by Cloud Firestore, Google AI Studio now includes a Database view directly inside the Build workspace. Inspect live records, verify form submissions, and update app data alongside your code in one place:</p>
-<p>Every app you share or publish from Google AI Studio now includes real-time usage metrics in the new Analytics tab. Tracking starts automatically as soon as your app goes live, with built-in dashboards across 24-hour, 7-day, 14-day, and 30-day windows:</p>
-<p>All three updates are rolling out in Google AI Studio today. Open an existing project or start a new build to publish up to 10 apps at no cost, inspect and edit Firestore collections directly in the Build workspace, and track live traffic in the Analytics tab.</p>
-<p>Read the Google AI Studio documentation to learn more, and share what you build on X with @GoogleAIStudio and @GoogleDevs.</p>
-<p>Evaluating sandbox agents with Harbor on Gemini platform</p>
-<p>Announcing ADK for Java 2.0: Graph-Based Workflows for Production JVM Agents</p>
+                <p>In my last post on Building Correct Systems Software I described the work Iâd done on testing and verifying lease client, a time-based lock client for DynamoDB and DSQL. In the post, I said this:</p>
+<p>This code is likely to have the lowest bug density of any code Iâve written in 30 years of writing software for money. And thatâs despite me not having read or reviewed a single line of the implementation.</p>
+<p>Since then, Iâve closed 37 issues, at least 35 of which were real. How did this small amount of low-bug density code come to have 35 issues? What did we miss? Did that change my opinion of the approach?</p>
+<p>Of the 37 issues, only one was a real safety bug. More on that later. The others were a mix. Some documentation gaps, some proof coverage gaps, some build script bugs, some misunderstandings. The majority were to do with liveness (âsomething good eventually happensâ to paraphrase Lamport) or timeousness, in two ways.</p>
+<p>Which raises the question of why we missed these liveness gaps. This comes down to two causes: lack of proof and testing coverage around liveness in the core, and a lack of following what I would consider distributed systems best practices (e.g. timeouts on every remote call). The lack of proof coverage, in turn, comes from a design decision we made early on to separate a pure and strongly-proven core from a messier real-world API and drivers.</p>
+<p>That approach bore fruit on safety, but significantly less on liveness or timeousness.</p>
+<p>In response to these issues, Iâve expanded on the last postâs approach in a few ways, including:</p>
+<p>None of these are fundamental changes to the approach, but each serves to block another exit, to prevent another source of bugs.</p>
+<p>The only bug I would convincingly call a safety bug is #11. A client used in a program that forks would get a duplicate owner ID, leading to a direct violation of our core safety property:</p>
+<p>Two clients never both believe they hold the lock at the same moment.</p>
+<p>Looking at the formal statement of our safety property from the Veil code gives a clue:</p>
+<p>This says âany two clients who believe they have a valid lease are the same clientâ. If we fork and the id is re-used, then C and D could be âthe sameâ in the sense that they have the same id, but different in that they are in different processes and arenât actually providing mutual exclusion.</p>
+<p>The existence of this bug is a direct consequence of a gap in the spec. Nowhere in the spec did it promise fork safety, or consider fork. The fix is the same as it generally is in these cases: ditching the userspace PRNG in favor of using the system RNG. This is a little embarrassing, because Iâve even co-authored papers on a closely related problem, and am a known hater of userspace PRNGs.</p>
+<p>Thereâs a lot of talk online right now about how the specification problem makes formal methods intractable. I think itâs misguided, and that automatic spec building (vibe speccing?) works pretty well most of the time. But itâs also true that our real safety gap came from a spec gap, which clearly points to spec completeness being a critical part of the overall picture.</p>
+<p>Perhaps unsurprisingly to anybody, the majority of these bugs live in integration code. Integration with services. Integration with the OS. And in error handling code. Itâs well known that these tend to be the highest bug-density parts of systems (e.g. see Yuan et al), and also the hardest to prove and test. I think Kiro and I were a little too conservative about pushing for deep testing in these places. My next project here Iâm going to focus more of the effort into these integration spaces.</p>
+<p>Issues like fork safety are super easy to miss, mostly donât bite, but can bite very badly when they do. This is a kind of composition debt: we have an OS mechanism thatâs OK by itself, and userspace PRNGs are (mostly) OK by themselves, but they compose together in really horrid ways. Having a bar for âyou must be this tall to rideâ that covers those kinds of things would be very useful.</p>
+<p>I still donât know how to think about cancellation safety in Rust. It makes composing async code and building safe async libraries very tricky indeed, in ways that I completely didnât appreciate before. I donât feel like I yet understand all the issues there, and suspect itâs going to remain a source of bugs in this code.</p>
+<p>None of this changes my opinion on the approach. Thereâs little software Iâve written in my career that I think would have held up nearly as well.</p>
+<p>Finally, thanks to the Ephyra and Specular folks for breaking my code. Itâs super exciting to see this explosion of innovation in bug-finding tools (along with our own C2 which inspired the original work).</p>
+<p>I believe that weâre well set up to enjoy a golden age of software quality. Many people seem to look at the future and see slop, but I look at it and see it being easier than ever to build proven code, to find bugs, and to extensively test critical code bases. There have never been tools like this. Itâs an exciting time.</p>
+<p>But we also need to not see any method as a panacea. Proof, testing, simulation, and bug finding are currently all needed to get to a high level of confidence in real non-trivial systems. Especially where concurrency, parallelism, and failures are part of the system behavior. We have new and powerful tools, but itâs not yet time to trust anybody who says that their one tool will solve all your problems.</p>
+<p>Marc Brooker
+        The opinions on this site are my own. They do not necessarily represent those of my employer.
+        marcbrooker@gmail.com</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://developers.googleblog.com/publish-more-apps-google-ai-studio/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://brooker.co.za/blog/2026/12/08/incorrectness.html" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>How to Fix Power BI Matrix Totals That Don&#x27;t Match the Column Sums</title>
+    <title>288.8 tok/s on 2 RTX 5070 Ti: a custom TP=2 for Qwen4-35B-A3B where P2P is blocked</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9666.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,18 +15,40 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>How to Fix Power BI Matrix Totals That Don&#x27;t Match the Column Sums</h1>
+        <h1>288.8 tok/s on 2 RTX 5070 Ti: a custom TP=2 for Qwen4-35B-A3B where P2P is blocked</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-17</p>
         
         <div class="article-body">
+            <img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fs41uhgh6he71hl6igey2.png" alt="288.8 tok/s on 2 RTX 5070 Ti: a custom TP=2 for Qwen4-35B-A3B where P2P is blocked" style="max-width:100%; height:auto; border-radius:8px;">
             
-            
-            
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fs41uhgh6he71hl6igey2.png" alt="288.8 tok/s on 2 RTX 5070 Ti: a custom TP=2 for Qwen4-35B-A3B where P2P is blocked" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p><p>A limited many-to-many relationship leaves the total unfiltered; this walkthrough fixes it with Visual Totals or a SUMMARIZECOLUMNS and SUMX measure.</p>
-<p>The post <a href="https://towardsdatascience.com/how-to-fix-power-bi-matrix-totals-that-dont-match-the-column-sums/">How to Fix Power BI Matrix Totals That Don't Match the Column Sums</a> appeared first on <a href="https://towardsdatascience.com">Towards Data Science</a>.</p></p>
+                <p>Written with Muse, based on my own benchmark records.
+Japanese version: Zenn</p>
+<p>With two consumer GPUs, the usual split is layer split: each GPU owns half the layers. I implemented tensor parallelism (TP=2) for Qwen4-35B-A3B instead — every layer is computed half-and-half on both GPUs at the same time — and decode reached a peak of 288.8 tok/s, with a 5-prompt mean of 251.7 tok/s. Even without MTP (speculative decoding), the mean was 175.0 tok/s, up from the stock implementation's 112.8 tok/s (+55.1%).</p>
+<p>This post covers the reproduction conditions, what actually worked, and the settings that made things worse, all with measured numbers.</p>
+<p>My daily production setup (DeepSeek V4.1) was left untouched; this ran in an isolated experiment environment. Peak temperature during the runs was 64°C.</p>
+<p>Under layer split, only one GPU works at a time during decode. The two cards offer 1,792 GB/s of combined memory bandwidth, but only 896 GB/s is usable. In an earlier check (2026-12-06), llama.cpp tensor split plateaued at 141.5 tok/s decode, and even the closed-source Strata 0.2.28 topped out at 255.9 tok/s with layer split.</p>
+<p>If TP=2 works, both cards' bandwidth is usable at once. The key is communication volume: Qwen4-35B-A3B has a narrow hidden dimension of 2048, so one AllReduce per token is only 8 KB in FP32, 4 KB in BF16.</p>
+<p>With direct P2P unavailable, I built the AllReduce from mapped-host zero-copy plus a lightweight atomic sync inside a CUDA Graph. The 80 × 8 KB transfers per token added up to 0.319 ms (3.98 µs each). With communication that cheap, the doubled bandwidth should show up almost directly — that was the bet.</p>
+<p>Two things stand out. Against stock, no-MTP went 112.8 → 175.0 tok/s (+55.1%), and MTP+Lookup went 136.4 → 251.7 tok/s (+84.5%). Against the previous fastest, Strata with MTP 3 (mean 232.9 tok/s), the mean is still +8.1% higher.</p>
+<p>Output equivalence was checked too: across TP=2 v2 with MTP off / on / MTP+Lookup, the generated tokens for all 5 prompts matched exactly by SHA-256. It is not faster because the answers changed.</p>
+<p>Decode and prefill split the win. In prefill, each chunk's AllReduce is hundreds of MB round-tripping over PCIe, so TP=2 gives a step back to layer split.</p>
+<p>In v1, 44.6% of prefill time was SM-mediated PCIe transfer. Switching to hardware DMA (cudaMemcpyAsync) with BF16 compression (v2) brought 8K from 3.01 → 2.09 s (-30.6%) and 32K from 12.39 → 8.65 s (-30.2%).</p>
+<p>Looking inside one decode token (8K context, 5,128 µs total), AllReduce is 529 µs (10.3%) and gemv is the largest piece at 1,675 µs (32.7%). After squeezing communication, compute is the next wall.</p>
+<p>TP=2 worked here because the communication volume is small. With a hidden dimension of 2048, per-token communication is 4–8 KB, and lightweight sync inside a CUDA Graph kept it to 0.53 ms/token. Even on consumer GPUs where P2P is blocked, the model's structure can let you pull bandwidth from both cards.</p>
+<p>What this experiment alone does not establish:</p>
+<p>Even with P2P blocked on 2× RTX 5070 Ti, a custom TP=2 with zero-copy AllReduce embedded in a CUDA Graph took Qwen4-35B-A3B decode to a 288.8 tok/s peak and 251.7 tok/s mean. The one-line version: when a model's communication volume is small, making the communication implementation light lets the doubled bandwidth show up as-is.</p>
+<p>Next up: optimizing the gemv side, which is now the largest slice of decode, and switching split strategy by input length (layer split for long inputs only).</p>
+<p>I also publish hands-on local-LLM measurement notes and troubleshooting material:
+Local LLM Field Kit and
+Local LLM Troubleshooting Guide.</p>
+<p>DEV Community — A space to discuss and keep up software development and manage your software career</p>
+<p>Built on Forem — the open source software that powers DEV and other inclusive communities.</p>
+<p>Made with love and Ruby on Rails. DEV Community © 2016 - 2026.</p>
+<p>We're a place where coders share, stay up-to-date and grow their careers.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://towardsdatascience.com/how-to-fix-power-bi-matrix-totals-that-dont-match-the-column-sums/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://dev.to/keithval/2888-toks-on-2x-rtx-5070-ti-a-custom-tp2-for-qwen4-35b-a3b-where-p2p-is-blocked-3ffb" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
