@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Insta360 Toast</title>
+    <title>How I Built an MCP Server That Lets a VC Firm Query Its Own Records, With Citations</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9557.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,24 +15,52 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Insta360 Toast</h1>
+        <h1>How I Built an MCP Server That Lets a VC Firm Query Its Own Records, With Citations</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-17</p>
         
         <div class="article-body">
+            <img src="https://hackernoon.imgix.net/images/la5uQZgBK7fMBbYFWLyGBH24Wxm2-da83ibh.png" alt="How I Built an MCP Server That Lets a VC Firm Query Its Own Records, With Citations" style="max-width:100%; height:auto; border-radius:8px;">
             
-            
-            
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://hackernoon.imgix.net/images/la5uQZgBK7fMBbYFWLyGBH24Wxm2-da83ibh.png" alt="How I Built an MCP Server That Lets a VC Firm Query Its Own Records, With Citations" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p><p>
-            A tiny color E Ink photo frame you can update from anywhere
-          </p>
-          <p>
-            <a href="https://www.producthunt.com/products/insta-360?utm_campaign=producthunt-atom-posts-feed&amp;utm_medium=rss-feed&amp;utm_source=producthunt-atom-posts-feed">Discussion</a>
-            |
-            <a href="https://www.producthunt.com/r/p/1364487?app_id=339">Link</a>
-          </p></p>
+                <p>Venture capital firms spend their days looking for the companies that will change how an industry works. Most of them still run their own firm on spreadsheets, inboxes and whoever happens to remember.</p>
+<p>The information is there. A firm that has been around for a while has seen thousands of companies, and every one left something behind: a memo, meeting notes, an email, a contact. At Draper Associates, a firm with $2.3 billion in assets under management (AUM) and more than 400 portfolio companies, that is more than 15,000 contacts, 4,900 co-investors and 1,900 meeting notes. But it sits in a CRM, a shared drive and a pile of transcribed meetings that do not talk to each other. "Have we seen something like this company before?" took twenty minutes of clicking between tools, or a guess.</p>
+<p>Over the last few months I built the tool I wished existed. We call it Draper Brain. It is an MCP server written in TypeScript, and the whole investment team now asks it questions in plain English inside Claude.</p>
+<p>The Model Context Protocol (MCP) is a standard way to connect a model like Claude to your own systems. Instead of only knowing what it learned in training, it can call tools you define: look up a company in your CRM, search your drive, read a meeting note. You decide which tools exist, whether they can only read or also write, and you can log every call.</p>
+<p>Draper Brain connects three internal sources, Airtable (our CRM), Google Drive and our meeting notes, and adds Harmonic for live market data on companies we have never met. You ask "brief me on Boom Supersonic" and get one answer with everything we know, each internal fact marked with a reference to the record it came from.</p>
+<p>Each tool is one use case. Claude reads the tool descriptions, picks the right tool and fills in the arguments. The tool fetches from the sources and returns a summary plus the records it used. Claude never talks to Airtable or Drive directly, so everything it can see goes through code I wrote and can test.</p>
+<p>This was the most important design decision. I did not build a chatbot on top of a vector index of every document. Each question the team asks again and again got its own tool, with typed inputs and a known output, so each one can be tested, cited and fixed on its own. Vector search only runs in one tool, the one that finds similar companies.</p>
+<p>Every tool is registered with the official MCP TypeScript SDK and brings four things: a name, a description, an input schema written with zod, and a handler that does the work. All of them are registered in one loop, so every tool gets the same error handling and the same output format.</p>
+<p>The description is the part people underestimate. Together with the name and the input schema, it is all the model knows about a tool when it decides whether to call it, so it works like a prompt. That also makes it the place to control how Claude answers. Left alone, Claude adds its own analysis, flags and takeaways under every result. So the server adds one rule to the end of every tool description: show the result and stop, and only add analysis when the user asks for it.</p>
+<p>In the core read tools, no model writes the facts. The tool assembles the summary in code from the records it fetched in this call, and attaches a citation to each fact as it goes: the source system, the record ID, a link and the time it was fetched. The summary refers to them with markers like [1] and [2]. Claude's job is to pick the tool and present the result, not to remember anything.</p>
+<p>Before a result leaves the server, one function checks that every marker in the summary matches one of those citations.</p>
+<p>If a marker has nothing behind it, the tool throws and the user sees an error instead of an answer. Because code writes the facts, a wrong fact here would be a bug in my code, not something a model made up. The check catches the bug that is easiest to miss: a marker that points to nothing, for example after rows are filtered and renumbered. The core read tools (company brief, people, meeting prep, meeting notes, Drive search, similar companies and the portfolio queries) run this check. The Harmonic tools skip it, because live market data has no internal record to point to, which is why the Harmonic block in the screenshot has no markers.</p>
+<p>The check covers what the tool returns, but the reply the user reads is still written by Claude, and Claude could reword the summary and lose or move the markers. So every cited summary goes back to Claude with a short instruction in front of it: copy it word for word, keep each [N] marker where it is, and do not turn tables into prose. That is an instruction, not a guarantee, which is why the answer also carries links to the records it used, so anyone can click through and check.</p>
+<p>This is one of the questions the investment team asks most often, and keyword search cannot answer it. A company that calls itself "last-mile delivery" never contains the words "supply chain". The search runs in four steps.</p>
+<p>Step one expands the query. Someone on the team types two words, and two words make a weak embedding. So Cohere's Command A model (temperature 0) first turns them into 10 to 15 terms a company in that space would use about itself, and the search runs on the original words plus those terms. If that call fails, the search simply runs on the original words. When the search starts from a company we already know ("find companies like Boom"), expansion is skipped, because extra terms would pull in too many loose matches.</p>
+<p>Step two embeds the expanded query with Voyage (voyage-3-large, 1,024 dimensions).</p>
+<p>Step three finds the nearest records. The vector store is SQLite with the sqlite-vec extension: one file on disk. At our size that is enough, so there is no separate vector database to run or pay for. One normal table holds the record, a virtual table holds its vector, and they share a rowid.</p>
+<p>The normal table also stores when each record was last updated. A sync job compares that with the CRM's last-modified time and only re-embeds records that changed, which keeps the index cheap.</p>
+<p>Step four reranks the nearest records against the original question with Voyage's reranker and keeps the best ones. Each one becomes a citation.</p>
+<p>The first real problem was not search. It was names. People type a company name with a typo, or the CRM holds an abbreviation in one table and the full name in another. An exact match finds nothing, and "we have never seen this company" is a wrong answer that looks like a right one.</p>
+<p>So when a lookup comes back empty, the server searches the CRM tables by a few prefixes of the first word (the first four letters, the first three, and one variant that skips the third letter), computes the edit distance between the query and each candidate, and suggests the closest one within two edits. Claude then asks "did you mean Boom Supersonic?" instead of saying it found nothing.</p>
+<p>For months the server could only read. When the team asked it to create deal records, I added writes with three constraints.</p>
+<p>First, write tools only exist if a separate write token is configured. That token can write records but cannot read them, and it can be rotated without touching the read path.</p>
+<p>Second, every write tool has a confirm flag that defaults to false. Without it, the tool returns a preview and writes nothing.</p>
+<p>So the model is meant to call the tool twice: first for the preview, then with confirm=true after the user says yes. A flag alone does not enforce that, because a model can send confirm=true on its very first call. So every preview also returns a preview token, a signature over the exact request, and the server only writes when confirm=true comes with a valid token for that same request. The token works once and expires after 30 minutes. Without it, the server runs the preview instead and writes nothing. Change one field and the token no longer matches, so a write can only ever be the request that was previewed.</p>
+<p>The server still cannot see the user, so the yes itself comes from Claude asking and, depending on the settings, from Claude's own approval prompt for tool calls. What the server guarantees is that nothing is written unless that exact request was previewed first.</p>
+<p>Third, every write lands in a log table: which tool, which record, what changed.</p>
+<p>Today you can paste a founder's email thread into Claude and it creates the deal record in Airtable. Founders usually share the deck as a link, for example on DocSend or Google Drive, so the server downloads the deck from that link as a PDF and attaches the file to the record. Nobody has to save and upload decks by hand anymore.</p>
+<p>Start with one use case and earn the team's trust before adding the next. I started with "brief me on this company" and built only that. Then I spent my time making it good: the right company nearly every time, even when the name was spelled three different ways across our sources, and nothing in the answer that was not in a record. I gave it to a few people on the team and watched whether they came back to it. They did, and they started bringing their own questions, which is how most of the later tools were chosen. The questions the team brought became the roadmap.</p>
+<p>Unit tests. 79 tests in Vitest (a test framework for TypeScript), all passing, cover the core tools, including the citation check itself: a summary whose markers all match passes, a marker that points to a missing citation throws, and citations without any markers throw. Others cover the preview gate: a write without a token, with one changed field or with a token that was already used never reaches the tool.</p>
+<p>End-to-end questions. A file of twelve questions runs against the real CRM, each with what a correct answer must contain: the right company found from a lowercase or partial name, a minimum number of citations, certain words in the summary. The most important ones test a company that does not exist. The answer has to say there is no record, with zero citations, and a tool that invents a source fails. The runner exits with an error if anything fails.</p>
+<p>People matching. Finding the right person from a name and an email is harder than it sounds, because many people share a name. An eval takes 25 contacts whose LinkedIn profile is already on the record, runs the matcher on name and email only, and checks how often the top-ranked candidate is the right person. Some of those stored profiles were filled in with AI help, so I read the result as a trend, not as truth.</p>
+<p>TypeScript on Node with the official MCP SDK, hosted on Railway. Voyage for embeddings (voyage-3-large) and reranking (rerank-2.5). Cohere Command A for query expansion. SQLite with sqlite-vec as the vector store. Zapier to bring investor updates in from email and to trigger deck attachments. Apart from the Airtable, Harmonic and Claude subscriptions a firm already pays for, the running costs are small: one Railway service and pay-per-use API calls for embeddings, reranking and query expansion.</p>
+<p>This is the order I would do it in again.</p>
+<p>None of the parts are exotic: an SDK, a vector extension for SQLite, two API calls for embeddings and reranking, and a lot of small checks. What made the difference was where the checks sit: facts assembled by code instead of written by the model, citations verified on the server and writes previewed before they happen. It saves the team real time every day, and the time it saves goes back to founders. If your firm sits on years of notes nobody can query, start with one tool and the citation check, and build from what people ask for.</p>
+<p>It is not perfect, and I am still improving it. The similar-company search is the part I am tuning most. If you have built something similar or see a better way to do any part of this, I would love to hear it.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://www.producthunt.com/products/insta-360" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://hackernoon.com/how-i-built-an-mcp-server-that-lets-a-vc-firm-query-its-own-records-with-citations?source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Final Call</title>
+    <title>Japanese qualified invoices in WooCommerce: T+13 numbers, per-rate rounding, and the yen that never adds up</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9559.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,24 +15,51 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Final Call</h1>
+        <h1>Japanese qualified invoices in WooCommerce: T+13 numbers, per-rate rounding, and the yen that never adds up</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-17</p>
         
         <div class="article-body">
+            <img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2F6nxqwujcx1z43g7gc4vo.png" alt="Japanese qualified invoices in WooCommerce: T+13 numbers, per-rate rounding, and the yen that never adds up" style="max-width:100%; height:auto; border-radius:8px;">
             
-            
-            
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2F6nxqwujcx1z43g7gc4vo.png" alt="Japanese qualified invoices in WooCommerce: T+13 numbers, per-rate rounding, and the yen that never adds up" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p><p>
-            Fullscreen meeting alarm and notch teleprompter for Mac
-          </p>
-          <p>
-            <a href="https://www.producthunt.com/products/final-call?utm_campaign=producthunt-atom-posts-feed&amp;utm_medium=rss-feed&amp;utm_source=producthunt-atom-posts-feed">Discussion</a>
-            |
-            <a href="https://www.producthunt.com/r/p/1325560?app_id=339">Link</a>
-          </p></p>
+                <p>Japan's qualified invoice system (インボイス制度) has been running since October 2023, and if you sell to Japanese businesses from a WooCommerce store, the receipt your customer downloads is now a tax document with rules attached. The rules look small. They are not.</p>
+<p>This post is about the three parts that actually cause trouble in code:</p>
+<p>Everything below comes from a plugin I built for this (InvoiceKit), including the numbers I measured by running its test suite. I'll be explicit about what is verified and what isn't, because "invoice software" and "probably fine" don't belong in the same sentence.</p>
+<p>For a Japanese qualified invoice (適格請求書), the required fields are roughly:</p>
+<p>The rounding rule is the part people miss: consumption tax is rounded once per tax rate, per invoice. So if an invoice has three 10% lines, you sum the lines first and round the tax on that sum. Round each line and add them up, and you can be a yen off from what the customer's accounting system expects.</p>
+<p>Here is the same basket computed both ways with the plugin's own code (PHP 8.3.32, floor rounding, 10%):</p>
+<p>Two of three cases drift by one yen. That is exactly the kind of difference that gets an invoice rejected by a bookkeeper, or worse, accepted and then argued about. It never shows up in a demo with one line item.</p>
+<p>The plugin keeps this in a single place — InvoiceKit_Tax::summarize() — and everything else (documents, admin preview, bulk print, credit notes) reads from it. Here's the core:</p>
+<p>A basket of 2,468 yen at 10%, 1,080 yen at 8% and 500 yen shipping at 10% comes out like this:</p>
+<p>The setting exists because shops differ, not because all three are equally right: the rounding method has to match whatever the shop already tells its customers. What must not differ is where it happens.</p>
+<p>Japanese stores often display tax-inclusive prices. Splitting 1,005 yen at 10% gives net 913 and tax 92 (floor). The plugin does the split per rate group too, so a mixed basket still adds up.</p>
+<p>A discount has to be allocated across lines proportionally, and then the remainder absorbed somewhere, or the invoice stops adding up. apply_discount() distributes by rate group and lets the last line of each group take the remainder:</p>
+<p>A 700 yen discount against the 4,048 yen basket above leaves line amounts summing to exactly 3,348 — no lost or invented yen.</p>
+<p>People copy registration numbers from emails, PDFs, business cards and websites. All of these show up:</p>
+<p>So the first job is normalisation: full-width to half-width (mb_convert_kana), strip spaces (including U+3000), hyphens and long-vowel marks, uppercase, and add the T if someone omitted it.</p>
+<p>Then the check itself. And here is the trap: T + 13 digits is a format rule; it does not make the number real. For a corporate registrant the 13 digits are a Corporate Number (法人番号), which carries a check digit:</p>
+<p>For a base of 123456789012 that gives check digit 2, so T1234567890122 passes both format and check digit, while T1234567890123 passes the format check and fails the check digit. Which behaviour you want depends on the field:</p>
+<p>The plugin validates format strictly everywhere, and shows the check-digit result as information. That's the only honest option when the identifier has two different provenances behind the same shape.</p>
+<p>Japanese invoices need Japanese fonts. Bundling a decent Japanese font would add megabytes to a WordPress plugin, plus a licence question, plus subsetting pain.</p>
+<p>So the plugin does not generate a PDF. It renders HTML with print CSS and lets the browser's "Save as PDF" do the conversion:</p>
+<p>The whole plugin ZIP is about 73 KB with no font files. The trade-offs are real and I'll list them at the end, but this decision is what keeps the plugin small enough to install without an FTP conversation.</p>
+<p>Other document-level details that took more thought than expected:</p>
+<p>Commercial plugins have to phone home for licence checks, and licence checks fail. A failed check that blocks invoice generation means a shop cannot bill its customers — much worse than a pirated copy.</p>
+<p>So the plugin's rule is: the licence can nag, but it must not stop the business.</p>
+<p>Each of those branches has tests, including the ugly ones: key format invalid, key belongs to another product, 429, 5xx, network unreachable, grace expired.</p>
+<p>I don't have a WordPress install in my build environment, and spinning one up for every commit is a tax on iteration. So the plugin ships with a stub harness: a few hundred lines that define the WordPress and WooCommerce functions and classes the plugin touches — get_option/update_option, $wpdb, WP_Error, nonces, wc_get_order() with an order fixture, capabilities.</p>
+<p>Against that harness, the full suite runs in about 0.2 seconds and today reports:</p>
+<p>The tests that earned their keep were the boring ones: a discount that didn't sum back, a refund whose tax didn't mirror, and a settings sanitiser that happily accepted an 8% rate for an item that should have been 10%.</p>
+<p>Being precise about limits, since this is invoice software:</p>
+<p>If you're building something similar, the two things I'd port first are the rounding model (one place, per rate, symmetric for negatives) and the registration normaliser (because that's where the support tickets come from).</p>
+<p>If you've implemented Japanese invoicing in another stack — Stripe Tax, Shopify, a Rails app — I'd like to hear how you handled the per-rate rounding and the sole-proprietor case. Those two are where the spec stops helping.</p>
+<p>DEV Community — A space to discuss and keep up software development and manage your software career</p>
+<p>Built on Forem — the open source software that powers DEV and other inclusive communities.</p>
+<p>Made with love and Ruby on Rails. DEV Community © 2016 - 2026.</p>
+<p>We're a place where coders share, stay up-to-date and grow their careers.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://www.producthunt.com/products/final-call" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://dev.to/linkguardtools/japanese-qualified-invoices-in-woocommerce-t13-numbers-per-rate-rounding-and-the-yen-that-never-45f1" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

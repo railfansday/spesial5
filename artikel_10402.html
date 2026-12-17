@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>How to Trace Every Request Through Your Node.js Logs with AsyncLocalStorage</title>
+    <title>Meet the autonomous SUV you can actually drive</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_10402.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,43 +15,132 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>How to Trace Every Request Through Your Node.js Logs with AsyncLocalStorage</h1>
+        <h1>Meet the autonomous SUV you can actually drive</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-17</p>
         
         <div class="article-body">
-            <img src="https://uploads.sitepoint.com/wp-content/uploads/medium_als_featured_af52359d60.png" alt="How to Trace Every Request Through Your Node.js Logs with AsyncLocalStorage" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://uploads.sitepoint.com/wp-content/uploads/medium_als_featured_af52359d60.png" alt="How to Trace Every Request Through Your Node.js Logs with AsyncLocalStorage" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            
+            
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Have 30-200 Employees? Make $50k-$500k selling your data for AI Training.</p>
-<p>Have 30-200 Employees? Make $50k-$500k selling your data for AI Training.</p>
-<p>Stay up to date with AI tools, model releases, and developer workflows that matter.</p>
-<p>A Node.js API handles many requests at once on a single thread. That's what makes it fast, and it's also what makes its logs hard to read. When two customers load their order history at the same moment, the log looks like this:</p>
-<p>Which request finished line belongs to which customer? Here you can guess from the timings. In production, with a few hundred requests per second and an error somewhere in the middle, you can't.</p>
-<p>The standard fix is a request ID: a unique value attached to every log line a request produces. The hard part is getting that ID into every line without passing req through every function in your codebase. Node.js has a built-in tool for exactly this, AsyncLocalStorage.</p>
-<p>In this tutorial we'll build request-scoped logging for an Express 5 API with PostgreSQL and the Pino logger. Every log line will carry the request's ID automatically, including lines written deep inside service code that never sees the request object. We'll also accept IDs from upstream services, including the W3C traceparent header, and look at the few places where the context gets lost.</p>
-<p>If you've read about the JavaScript event loop, you know that an await splits a function into pieces that run at different times, interleaved with pieces of other requests. A global variable can't hold "the current request", because by the time the second piece runs, another request may have overwritten it.</p>
-<p>AsyncLocalStorage solves this. You call run(store, fn), and for the rest of fn, including every await, timer and promise that it starts, getStore() returns that same store. Two requests running run() with different stores never see each other's values, even though they share one thread. It has been stable since Node.js 16.4, and it's the same mechanism that tracing libraries such as OpenTelemetry use internally.</p>
-<p>Start an ES module project with Express 5, node-postgres and Pino:</p>
-<p>One AsyncLocalStorage instance for the whole app, exported so the middleware can write to it and anything else can read from it. currentContext() returns an empty object outside a request, for example during startup, so callers never have to check for undefined.</p>
-<p>Pino's mixin option is the key piece. Pino calls it every time a line is written and merges the returned object into that line. Because the function reads from AsyncLocalStorage, every logger.info() call anywhere in the codebase picks up the ID of whichever request is running at that moment. Nothing has to be passed in.</p>
-<p>It reuses an incoming ID when it can trust the format. If a gateway, load balancer or another of your services already assigned an X-Request-Id, keeping it means one ID follows the request across every system it touches. But the header comes from outside, so it's validated first: a short allowlist of characters and a length limit keep log injection and oversized values out of your logs. Anything that fails the check gets a fresh randomUUID().</p>
-<p>It understands W3C Trace Context. The traceparent header is the standard way distributed tracing systems pass a trace along: a version, a 32-character trace ID, a 16-character parent span ID and flags, separated by dashes. The specification treats an all-zero trace ID or parent ID as invalid, so the parser rejects those too. Logging the trace ID next to your own request ID lets you jump from a log line to the matching trace in your tracing tool.</p>
-<p>It runs the rest of the request inside the context. requestContext.run(store, next) calls next(), so every middleware and route handler after this one, and everything they await, runs with that store. The ID also goes back to the client in the X-Request-Id response header. When a customer reports an error, support can ask for that one value and find every related log line.</p>
-<p>This function knows nothing about HTTP. It doesn't take req, and it doesn't take a logger with the ID already attached. It imports the shared logger and calls it, and the ID still appears, even on the line written after the await. The pg_sleep() call stands in for a slow query, so we can make requests overlap on purpose.</p>
-<p>The requestId middleware has to be registered first, so everything after it runs inside the context. The access log listens for the response's finish event and records the status and duration. The error handler logs the full error, stack trace included, but sends the client only a generic message plus the request ID. That's the split recommended in SitePoint's guide to hardening Node.js apps in production: details go to the logs, the user gets something they can quote to support.</p>
-<p>We sent a slow request with its own X-Request-Id, a fast one 100 ms later with a traceparent header, a request to /broken, and one with an invalid ID containing spaces. This is the log from that run on Node.js 22 and PostgreSQL 16, trimmed for width:</p>
-<p>The two summary requests overlap, yet every line carries the right ID. The slow request kept the ID its caller sent. The fast one got a fresh UUID plus the trace ID from traceparent. The failed request's error and its access-log line share an ID, and the client received that same ID in the 500 response body. The ID with spaces was rejected and replaced with a UUID.</p>
-<p>Notice the access-log line. It's written from a finish event listener, which Node.js calls after the response has been sent, and it still has the right ID. The listener was registered inside the context, and Node.js carries the context through to it.</p>
-<p>AsyncLocalStorage follows the chain of async operations that a piece of code starts. It loses track when a callback is created in one request but run from somewhere else. The typical case is code that queues work and processes it later from its own timer, such as a batcher or a hand-written connection queue:</p>
-<p>The plain callback runs inside the interval's context, which was created at startup, outside any request. AsyncResource.bind() captures the context at the moment you wrap the function and restores it when the function runs. If you write code that stores callbacks for later, bind them when you store them. Most maintained libraries already do this. If a third-party library loses the ID in your logs, the techniques in SitePoint's guide to debugging a Node.js application will help you find the hop where it goes missing.</p>
-<p>A request ID is most useful when it crosses service boundaries. When your API calls another internal service, forward the same ID so both services' logs line up:</p>
-<p>The receiving service runs the same middleware, accepts the ID because it passes validation, and logs under it. Forwarding traceparent is a different matter: each hop should create a new parent ID, which is the job of a tracing library such as OpenTelemetry rather than something to hand-roll.</p>
-<p>It's tempting to put more into the store: the user's email, their IP address, the full request body. Every field in the store ends up in every log line, so anything you add multiplies across your logs. Stick to opaque identifiers such as the request ID, the trace ID and, if you need it, an internal user ID. The OWASP Logging Cheat Sheet lists the data that should never be logged directly, including session identifiers, access tokens and passwords.</p>
-<p>Request-scoped logging takes about forty lines of code and changes how fast you can debug production. The next time a customer reports an error, you can search your logs for one ID and see the whole story of their request, in order.</p>
-<p>Get the freshest news and resources for developers, designers and digital creators in your inbox each week</p>
+                <p><p class="wp-block-paragraph">I’m standing at the side of a sprawling parking lot in San Jose, California, watching as an electric Tensor Robocar pulls up next to me. I’m not allowed to sit on the driver’s side, because the car is still in testing and under strict Department of Motor Vehicles rules. But I ask Jewel Li, Tensor’s chief operating officer, to show me one of the SUV’s most unusual features: the steering wheel.</p>
+
+
+
+<p class="wp-block-paragraph">“Tensor, switch back to Level 0,” Li commands. A large touchscreen in front of the driver’s seat slides to the right, and a steering wheel unfolds from inside the dashboard. The car is ready for Li to drive herself. At another command, the car switches back to Level 4—meaning it can drive without any human intervention—and the steering wheel tucks back in.</p>
+
+
+
+<figure class="wp-block-video"><video loop="loop" src="https://cdn.jwplayer.com/videos/IFdYABKK-afS6hazX.mp4"></video><figcaption class="wp-element-caption">[Image: Tensor]</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">The SUV, which recently started production at a factory in Vietnam, has been designed from the ground up for two purposes. In one mode, it can be used in fleets as a robotaxi, like other AVs now on the road. But it’s also meant for consumers to own and operate themselves. The disappearing steering wheel is part of that design: The company’s slogan is “Drive or be driven,” giving owners a choice. (It&#8217;s also helpful for insurance coverage, as it&#8217;s unambiguous who was in charge if an accident happens.)</p>
+
+
+
+<p class="wp-block-paragraph">On the way to work, stuck in rush-hour traffic, someone might want to let the car drive, using the time to answer emails or take a Zoom call on the screen that replaces the steering wheel. On a short weekend road trip, the owner might want to take the wheel themselves.</p>
+
+
+
+<figure class="wp-block-image size-large"><img alt="" class="wp-image-91659392" height="760" src="https://images.fastcompany.com/image/upload/f_webp,q_auto,c_fit,w_1024/wp-cms-2/2026/12/03-91659215-tensor-test-drive.jpg" width="1024" /><figcaption class="wp-element-caption">[Photo: Tensor]</figcaption></figure>
+
+
+
+<h2 class="wp-block-heading" id="h-drive-or-be-driven">Drive or be driven</h2>
+
+
+
+<p class="wp-block-paragraph">There’s also a practical reason to let someone have the option to drive—right now, AVs can operate only in certain areas. In California, for example, Waymo is allowed only within specific boundaries in the Bay Area and Los Angeles. (Waymo is also temporarily <a href="https://www.wired.com/story/waymo-pulls-its-robotaxis-from-highways-after-california-incidents/" rel="noreferrer noopener" target="_blank">banned from highways</a> after incidents like its vehicles entering an active construction zone.) With a driver in control, the car can go anywhere. If a route goes outside the zone where it can operate autonomously, it will pull over and let you take the wheel.</p>
+
+
+
+<p class="wp-block-paragraph">Tensor is going through the process to get approved by the California DMV for autonomous use in its own “operational design domain,” or specific geographies. The autonomous software, under development for a decade, has gone through many, many miles of testing on Bay Area roads using retrofitted vehicles, along with billions of miles of simulations that help cover rarer situations. But since the SUV itself is new, it also needs to go through another process to get approval from the National Highway Traffic Safety Administration. Since that hasn’t happened yet, the new vehicle has to be tested within the company’s parking lot.</p>
+
+
+
+<p class="wp-block-paragraph">Inside the lot, Li shows me some of the ways the system is unique. If you tell the car “Drop me off by that door on the right,” for example, the cameras and agentic <a href="https://www.fastcompany.com/section/artificial-intelligence" title="AI">AI</a> can identify the location, figure out how to navigate there, and find a safe drop-off location. (This is beyond what Waymo can do, and seems particularly useful for ridesharing when a rider knows where they’re going and GPS gets confused.) </p>
+
+
+
+<p class="wp-block-paragraph">At one point, Li asks the car to drive toward a Toyota in front of us in the lot; the car quickly finds it. It’s possible to tell the car to turn left or right at the next intersection, or pull up next to a friend on the sidewalk.</p>
+
+
+
+<p class="wp-block-paragraph">The agentic AI isn’t perfect. When Li asks the car to drive to a nearby front door, it responds, “Looking for it.” I count about 20 seconds before the car maps out a route and starts moving—a maneuver a human driver could have made almost immediately. </p>
+
+
+
+<p class="wp-block-paragraph">Later, Li asks the car to locate her wallet, a task it can perform using its interior cameras. The car doesn’t spot it on the first try, and Li has to ask again before it correctly identifies the wallet on the floor between the two front seats. Still, the software shows some promise in addressing persistent challenges for AVs, including recognizing emergency vehicles. As we drive around the lot, Li asks the car whether there are any emergency vehicles nearby. It correctly notes that we’re surrounded by ordinary cars and SUVs in a parking lot.</p>
+
+
+
+<figure class="wp-block-video"><video loop="loop" src="https://cdn.jwplayer.com/videos/tmE7UvQO-afS6hazX.mp4"></video><figcaption class="wp-element-caption">[Image: Tensor]</figcaption></figure>
+
+
+
+<h2 class="wp-block-heading" id="h-a-design-packed-with-sensors">A design packed with sensors</h2>
+
+
+
+<p class="wp-block-paragraph">Outside, the car is plastered in sensors, including five lidars, six radars, and 17 exterior cameras—and it has zero blind spots. There are cameras under the car and pointing down next to the wheel, in case a pet happens to be in a dangerous position. In front, since the vehicle was designed from scratch instead of being a retrofitted existing car, “the shape is intentional and designed around the sensor suite as opposed to the sensor suite being designed around the car,” says Amy Luca, Tensor&#8217;s chief <a href="https://www.fastcompany.com/section/marketing" title="Marketing">marketing</a> officer. (The front looks somewhat awkward in photos, but better in person.)</p>
+
+
+
+<p class="wp-block-paragraph">The SUV is tall, with cameras positioned high to see more of the road, but the hood has a low front, so it feels safe to pass by as a pedestrian. At the sides, where the turn signals sit, a screen displays a symbol to let pedestrians know that the car sees them. It can also show someone&#8217;s name on a rideshare pickup, or be programmed to send other messages; another symbol warns cyclists when the door is about to open. Under the hood, instead of a “frunk” like many <a href="https://www.fastcompany.com/section/evs" title="EVs">EVs</a> have for extra storage, there’s a large tank of fluid that connects to all the sensors and cameras to keep them clean.</p>
+
+
+
+<p class="wp-block-paragraph">Inside, the cabin is spacious and comfortable, with high-end Dolby screens and sound. The dashboard is nearly empty other than the screens; everything can be controlled by your voice, though if you switch to Level 0 driving, the steering wheel includes manual controls for switching gears and activating turn signals. The door unlocks with a handprint or a physical button.</p>
+
+
+
+<figure class="wp-block-image size-large"><img alt="" class="wp-image-91659395" height="683" src="https://images.fastcompany.com/image/upload/f_webp,q_auto,c_fit,w_1024/wp-cms-2/2026/12/04-91659215-tensor-test-drive.jpg" width="1024" /><figcaption class="wp-element-caption">[Photo: Tensor]</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">All the AI inference runs on the vehicle rather than going to the cloud. Physical covers slide over each interior camera if you want privacy, and a button switches off mics. &#8220;Privacy is a huge thing for us with the design of this car,&#8221; says Hugo Fozzati, Tensor&#8217;s chief business officer. &#8220;All the communication is end-to-end encrypted.&#8221; </p>
+
+
+
+<p class="wp-block-paragraph">With other car companies, he says, &#8220;all of that data is getting monetized. It&#8217;s being stored in the cloud and sold off for extra revenue. We make sure that every time you communicate with the car it&#8217;s 100% private.&#8221;</p>
+
+
+
+<p class="wp-block-paragraph">After a trip around the parking lot, we get into one of the older vans Tensor retrofitted to test the software on roads—this time with the driver&#8217;s seat empty. (The van beeps as we drive out of the lot, and Li leans over to buckle the seat belt over the empty seat.) The van smoothly navigates itself around San Jose&#8217;s expressways, changing lanes easily. I think about how it compares to the Uber I&#8217;d taken to Tensor&#8217;s headquarters, with a somewhat elderly driver erratically tailgating other cars and making me wonder, more than once, if we were about to crash. I feel safer in the AV.</p>
+
+
+
+<p class="wp-block-paragraph">It&#8217;s still an open question how many consumers will opt to buy a vehicle like this. The company hasn&#8217;t announced pricing, though rumors suggest the car could cost an eye-popping $200,000. More affordable models are in the works, but details remain scarce. Owners will have the option to put their cars to work as rideshare vehicles when they&#8217;re not using them—though someone who can afford a $200,000 car probably isn&#8217;t hurting for extra cash. </p>
+
+
+
+<p class="wp-block-paragraph">Tesla, which recently opened up consumer sales of its decidedly less luxurious Cybercab, with a base price of $29,990, has similarly said it wants to let owners <a href="https://www.nasdaq.com/articles/teslas-29990-cybercab-raises-big-question-who-will-own-robotaxi-fleet?utm_source=chatgpt.com" rel="noreferrer noopener" target="_blank">earn money from ridesharing</a>, though its current purchase agreement doesn&#8217;t allow for that.</p>
+
+
+
+<figure class="wp-block-video"><video loop="loop" src="https://cdn.jwplayer.com/videos/Sccx42G8-afS6hazX.mp4"></video><figcaption class="wp-element-caption">[Image: Tensor]</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">Tensor expects to begin sales in the United Arab Emirates in early 2027, and in the U.S. and EU in 2028. Lyft has reserved hundreds of the vehicles for its fleets, along with other ridesharing companies. </p>
+
+
+
+<p class="wp-block-paragraph">One of the downsides is the potential to put more traffic on the road. I think of a friend who lives in Berkeley and commutes to Google in Mountain View: He rides a Google bus so he can get work done on the way. But given the choice to take his own AV, he might change his routine—and incrementally worsen congestion for everyone. </p>
+
+
+
+<p class="wp-block-paragraph">The vision is a little dystopian, too: The team mentions that one of the reasons potential buyers say they want an AV is to pick up their children from school. (On the other hand, Fozzati notes that parents could also use the AV to be more present with their kids in the car, rather than worrying about traffic.) </p>
+
+
+
+<p class="wp-block-paragraph">Among the upsides is the vehicle&#8217;s potential, in theory, to reduce accidents and make life a lot easier for people who can&#8217;t drive a standard car. For someone who&#8217;s blind, for example, the fact that everything in the Tensor can be controlled by voice makes car ownership possible without assistance.</p>
+
+
+<hr /></p>
                 <p style="margin-top: 25px;">
-                    <a href="https://www.sitepoint.com/how-to-trace-every-request-through-your-node-js-logs-with-asynclocalstorage/?utm_source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.fastcompany.com/91659215/i-tried-a-self-driving-suv-you-can-own-and-still-drive-when-you-feel-like-it" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
