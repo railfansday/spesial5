@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Benchmarking MoE Training on Ironwood, Part 1: Scaling to 8K Chips</title>
+    <title>Is it agentic enough? Benchmarking open models on your own tooling</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_10154.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,49 +15,205 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Benchmarking MoE Training on Ironwood, Part 1: Scaling to 8K Chips</h1>
+        <h1>Is it agentic enough? Benchmarking open models on your own tooling</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-18</p>
         
         <div class="article-body">
-            <img src="https://storage.googleapis.com/gweb-developer-goog-blog-assets/images/Ironwood_header_banner.2e16d0ba.fill-1200x600.jpg" alt="Benchmarking MoE Training on Ironwood, Part 1: Scaling to 8K Chips" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://huggingface.co/blog/assets/is-it-agentic-enough/thumbnail.png" alt="Is it agentic enough? Benchmarking open models on your own tooling" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://storage.googleapis.com/gweb-developer-goog-blog-assets/images/Ironwood_header_banner.2e16d0ba.fill-1200x600.jpg" alt="Benchmarking MoE Training on Ironwood, Part 1: Scaling to 8K Chips" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://huggingface.co/blog/assets/is-it-agentic-enough/thumbnail.png" alt="Is it agentic enough? Benchmarking open models on your own tooling" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Large Mixture-of-Experts (MoE) models stress every part of a training system: compute, memory, and interconnect. To evaluate how Ironwood (TPU7x), Google Cloud's seventh-generation TPU, handles this class of workload, we benchmarked DeepSeek-V3 671B pre-training. As an open-weight, industry-standard model combining multi-head latent attention (MLA), 256 fine-grained routed experts, and multi-token prediction (MTP), DeepSeek-V3 reflects the architectural demands of today's large-scale MoEs. Holding the model, dataset, global batch size, and target validation loss fixed, we measured time to train—the wall-clock time to reach that target—at 2,048, 4,096, and 8,192 chips.</p>
-<p>Each Ironwood chip delivers 4,614 TFLOP/s of FP8 compute and 192 GiB of HBM at 7.38 TB/s, and a single pod connects up to 9,216 chips over the inter-chip interconnect (ICI). We trained DeepSeek-V3 in 1.70 minutes on 8,192 chips, with all communication inside one ICI domain. At 2,048 chips, the final result reached an effective model FLOPs utilization (EMFU) of 56%. Convergence scaling efficiency was 96% from 2,048 to 4,096 chips and 74% from 2,048 to 8,192 chips. In internal runs, we also measured nearly 100% efficiency from 512 to 2,048 chips, using gradient accumulation to keep the global batch size the same.</p>
-<p>We pursued this work in two workstreams. This post covers the first, the FSDP + EP track that built a MaxText recipe matching the reference training setup, scaled it to 8,192 chips, and developed many of the features our final configuration relies on: the FP8 quantization recipe, Pallas kernels for grouped matmuls and token sorting, attention optimizations, MoE token chunking with dropless fallback, rematerialization and tile size tuning, and pre-run warm-up. This track could not hide every collective. At 8,192 chips, the small per-device batch leaves little compute to overlap with communication, so the EP reduce-scatter remains exposed. The batch-split schedule hides nearly all of these collectives, and we will share details about it in Part 2 of this series later this month.</p>
-<p>This post explains how we scaled and optimized a 671B-parameter Mixture-of-Experts (MoE) model with MaxText and JAX on Google Cloud TPUs in a matter of weeks. For each optimization, we describe the bottleneck it addressed, how it works, and what it gained, and we close with the lessons that carry over to other large MoE models.</p>
-<p>We trained with a global batch of 16,384 sequences of 4,096 tokens at every scale, and each run stops at the first evaluation at or below a log perplexity of 3.6. In one week of optimization, from September 28 to October 5, the FSDP + EP track raised throughput per chip by 1.56–1.82× at all three scales while keeping the model, dataset, global batch size, and target loss unchanged.</p>
-<p>We kept the global batch at 16,384 sequences at every scale, so adding chips divides the same work more finely. Two settings share the batch: the per-device batch size (PBS), the number of sequences each JAX device processes per micro-step, and gradient accumulation (GA), the number of micro-steps per optimizer step. Each Ironwood chip is built from two chiplets, each with one TensorCore, two SparseCores, and 96 GiB of HBM, joined by a die-to-die (D2D) link six times faster than a 1D ICI link. JAX exposes each TensorCore as a device, so chips × 2 × PBS × GA = 16,384. We swept PBS 1, 2, and 4 from 512 to 8,192 chips.</p>
-<p>An Ironwood pod connects up to 9,216 chips in a 3D torus with 1.2 TB/s of bidirectional ICI bandwidth per chip, so a single slice can keep all of its communication on ICI rather than the data center network (DCN), which provides 100 Gb/s per chip. To take advantage of this, our device mesh uses two axes: heavy fully sharded data parallelism (FSDP) and modest expert parallelism (EP). The 3D torus lets FSDP span the whole slice, but pure FSDP at 8,192 chips would all-gather all 256 experts' weights onto every chip for every layer. Each chip's tokens would also be spread so thinly across the experts that the expert matmuls become HBM-bound. Also, most of the model's tensor dimensions don't divide evenly 16,384 ways, so splitting every weight that finely would require costly padding or relayouts. Adding EP fixes both problems. Each chip gathers only its own experts' weights, which cuts weight traffic and HBM footprint by the EP degree, and pooling tokens across the EP group keeps the expert matmuls compute-bound. We ruled out tensor parallelism (TP), which lowers arithmetic intensity on the small expert dimension (see the arithmetic intensity guide), and pipeline parallelism (PP), whose bubbles outweighed its communication savings at these scales. Table 1 lists the best configuration at each scale in our setting.</p>
-<p>The two axes play different roles in different layers. The details vary slightly by scale, but at a high level:</p>
-<p>Up to 2,048 chips, scaling is nearly linear. In Figure 2, each PBS line runs parallel to the dashed linear-scaling line: doubling the chips at a fixed PBS halves GA and speeds up the run by 1.93–2.07×. The linear fits in Figure 2 show why. At a fixed PBS, end-to-end time is a straight line in GA (R² > 0.999). Most of it is micro-step work, which scales with GA, plus a fixed 15–30 seconds per run of once-per-step work such as gradient reduction and the optimizer update. Because that fixed part is small next to end-to-end times at these scales, halving GA nearly halves the time. As Table 2 shows, the fastest configuration from 512 to 2,048 chips (PBS 4) reaches 97–100% scaling efficiency relative to 512 chips, at essentially constant chip time.</p>
-<p>Past 2,048 chips, there is no gradient accumulation left to remove. At 2,048 chips with PBS 4, GA is already 1, so each further doubling of chips must halve the PBS instead: to 2 at 4,096 chips and to 1 at 8,192. Smaller PBS are less efficient. At 512–2,048 chips, where all three PBS values fit, Figure 2 shows PBS 2 running 6–9% slower than PBS 4 at the same chip count, and PBS 1 running 33–35% slower. As a result, the fastest configuration drops to 81% scaling efficiency at 4,096 chips and 66% at 8,192 (Table 2). Most of the loss at 8,192 chips comes from the smaller PBS, not from the extra chips: compared with PBS 1 at 512 chips, the PBS 1 run at 8,192 chips still reaches 89% of linear scaling. Recovering the rest requires hiding communication behind less compute per device, which is the focus of the batch-split schedule in Part 2.</p>
-<p>We worked in two phases. First, a roofline analysis bounded what each part of the step could achieve under the FSDP + EP sharding, given Ironwood's per-chip compute, HBM bandwidth, and ICI bandwidth. Then we profiled the step, picked the largest gap between measured and achievable time, optimized it, and measured again. The optimizations fall into five categories, described below.</p>
-<p>GMM v2. Each routed expert processes only the tokens assigned to it, so the expert layers are grouped matrix multiplications (GMMs) whose per-expert row counts change at every step. Switching from Tokamax's ragged-dot kernel (v1) to MaxText's GMM v2 kernel, which is built on Tokamax GMM v2, improved end-to-end throughput by ~10%. The ragged-dot kernel tiles rows on a fixed grid, so each tile that straddles an expert boundary is loaded (DMA) and computed in full once per expert, then masked. GMM v2 starts tiles at each expert's first row and sizes both the memory loads and the matmul to the valid rows, which cuts most of that waste.</p>
-<p>Splash attention. Two changes reduce wasted attention work:</p>
-<p>Ragged sort. Before the expert GMMs, each device sorts the tokens routed to its local experts; afterward, it unsorts them, applies the routing weights, and sums the top-k outputs from its local experts (the EP reduce-scatter then completes each token's sum). In the all-gather/reduce-scatter EP path, each device first all-gathers tokens across the EP group, but only a dynamically determined subset of them is routed to the experts on any given rank, so each rank's active token slice is ragged. Without a ragged kernel, the sort and unsort permute the full EP-all-gathered buffer, moving 8× or 16× (the EP degree) more token data than the rank needs. We integrated ragged gather and ragged gather-reduce kernels into MaxText for this path: they read the rank's start and end offsets, computed from the per-expert group sizes at runtime, and use indirect DMA to move only the tokens routed to its local experts. Because gather and gather-reduce are each other's transpose, the backward pass reuses the same two kernels with their roles swapped.</p>
-<p>FP8 was the largest single win: on 512 chips with PBS=1, it cuts step time by 31%, from 4.375 s to 3.015 s (Figure 4). Ironwood runs FP8 natively in its matrix units: each chip peaks at 4,614 TFLOP/s in FP8, twice its 2,307 TFLOP/s in BF16, and FP8 tensors take half the bytes of BF16 in HBM and over ICI. Our recipe takes advantage of both. Faster matmuls were the smaller part of the gain: switching the matmuls to FP8 saved only 4.7%, because matmuls are only part of each step and quantization adds work outside the matrix units. Even with FP8 splash attention included, compute accounts for only 19% of the total saving. About two-thirds (68%) came from quantized-collective features. Most came from the quantized weight all-gather, which turns the expert weight-gradient all-reduce into a reduce-scatter; the quantized token all-gather and backward pre-quantization add the rest by sending FP8 payloads, which halves their bytes and avoids re-quantizing downstream. Static scaling and weight layout account for the remaining 13%.</p>
-<p>Per-feature gains are config-dependent: our 2,048–8,192-chip recipes use a wider FSDP axis than this ablation, and at 2,048 and 4,096 chips a larger PBS, which changes which collectives are exposed and how much of the step is spent in matmuls. The split between compute and communication savings can therefore differ at those scales.</p>
-<p>Figure 5 shows how a routed MoE layer uses FP8. In the forward pass, each device quantizes its weight shard to E4M3 before the FSDP all-gather (quantized weight all-gather, QWAG) and its tokens before the EP all-gather (quantized token all-gather, QTAG). Both collectives move half the bytes. The ragged sort moves FP8 rows, and the up-projection GMM consumes FP8 on both sides without re-quantizing. The down-projection input, the BF16 output of SwiGLU, is quantized inside the GMM kernel. In the backward pass, the gradient of the combine is quantized to E5M2 with a fixed scale before the EP all-gather, so the all-gather and unsort (a ragged gather) also move FP8. The router stays in FP32, and the weight-gradient reduce-scatter stays in BF16.</p>
-<p>Static scales are fast, but they need care. A dynamic scale computes the absolute maximum of each tensor on every step, which adds a reduction and, for sharded tensors, a cross-device collective. Static scales remove that work, and they let each device cast its own shard to FP8 before an all-gather without first agreeing on a global maximum. The cost is tuning. We calibrated the backward bounds from runs with dynamic scales and tuned them per scale. For numerical stability, the router and gate logits stay in FP32, and the LM head stays in BF16.</p>
-<p>Token chunking. The flag num_moe_token_chunks splits a routed MoE layer's tokens into N chunks along the sequence. Each chunk runs the full path (token all-gather, top-k, sort, GMMs, unsort, reduce-scatter), so the routing buffers and intermediate activations only need to hold one chunk at a time. Chunking also gives XLA the opportunity to overlap one chunk's token communication with another chunk's expert compute.</p>
-<p>Ragged buffer factor. Each device needs a buffer for the tokens routed to its experts. A balanced load needs (all-gathered tokens / EP) × top_k rows. In the worst case, every token sends all of its copies to the experts on one device, which needs an EP times the balanced buffer: 8× at EP 8 and 16× at EP 16. Reserving that much HBM for every layer is not affordable, so ragged_buffer_factor sizes the buffer between the two, trading HBM against the chance of overflow. Like the original DeepSeek-V3 training, our recipe is dropless, so an overflow must never drop tokens. We added two fallback modes, selected with moe_dropless_fallback.</p>
-<p>At 2,048 chips with a PBS of 4, HBM usage is already about 90%, so that recipe uses full rematerialization. The 4,096- and 8,192-chip recipes use a custom rematerialization policy (remat_policy: custom) that keeps selected tensors in HBM, so the backward pass reads them instead of recomputing them:</p>
-<p>We also tuned the tile sizes of the flash attention and GMM v2 kernels separately at each scale. For example, up-projection forward tiles drop from 512 rows at 2,048 chips to 256 rows at 4,096 and 8,192 chips, and up-projection weight-gradient tiles drop from 1,024 to 512 rows. Evaluation, which splits each sequence across chips, also uses smaller attention blocks at 8,192 chips: 256 tokens instead of 512.</p>
-<p>We measure time to train from the start of training, so a slow first step counts directly toward it. On 8,192 chips, our first step took about 55s, compared with about 4s at steady state, and most of that was spent waiting for the first training batch. Two causes stood out:</p>
-<p>In one week, the FSDP + EP track turned a reference-matching MaxText recipe into one that scales to 8,192 Ironwood chips at 1.56–1.82x its starting throughput per chip with every run inside a single ICI domain. At 2,048 chips, it reached 3,736 tokens/s/chip with an EMFU of 42.8%, and scaling from 512 to 2,048 chips was nearly 100% efficient, using gradient accumulation to keep the global batch size the same. Past 2,048 chips, efficiency fell to 66% at 8,192 chips, mostly because each device's batch shrank: at a fixed PBS of 1, 8,192 chips still reached 89% of linear scaling from 512 chips.</p>
-<p>Five lessons carry over to other large MoE models:</p>
-<p>Much of this work carried into our final configuration. What this track could not solve was the large, exposed EP reduce-scatter at 8,192 chips, where each device has the least compute to hide it behind. Part 2 describes the batch-split schedule that hides nearly all of it.</p>
-<p>The recipes for all three scales (2,048, 4,096, and 8,192 Ironwood chips) are available in the MaxText repository at benchmarks/deepseek3_671b_tpu7x. Each recipe includes the full configuration used in this post, so you can reproduce our results or use them as a starting point for your own MoE models.</p>
-<p>This optimization work was a massive collaborative effort across engineering and management teams. We would like to express our gratitude to the following contributors who drove this initiative to success:</p>
-<p>Ran Ran, Matt Davidow, Nuojin Cheng, Shuning Jin, Suraj Kolla, Zhengxian He, Daniel Mandragona, Shuwen Fang, Snehal Verma, Amanda Tomlinson, Burkay Donderici, Kevin Wang, Jesse Lu, Caitlin Stanton, Mohamed Omar, Vipul Aneja, Cory Kleinheksel, Xiongfei Wei, Ani Udipi, Vaibhav Singh, Jet Jiang, Andi Gavrilescu, Durlabh Malik ,Deepak Patil, Carlos Araya.</p>
-<p>Benchmarking MoE Training on Ironwood, Part 2: Pursuing peak performance</p>
-<p>Run Gemma 4 faster on desktop with new LiteRT accelerators</p>
-<p>Did the user ask for this? Securing AI agents against intent hijacking with Semantic governance policies</p>
-<p>Evaluating sandbox agents with Harbor on Gemini platform</p>
+                <p>Benchmarking transformers revisions across different metrics</p>
+<p>This is a human-made, agent-focused blogpost.</p>
+<p>Coding agents increasingly work with our software instead of us: describe a task, and the agent picks the library,
+writes the calls, runs them, and debugs its own mistakes. When the library gets in the way, it will
+happily bypass it and rewrite the logic from scratch. This introduces a new concept in library development:
+the code should not only be correct and fast, but should be designed so that an agent can drive it effectively. A clunky API
+or stale docs annoy us developers, but it now also sends the agent down a longer, more expensive path.</p>
+<p>Most benchmarks just look at the final answer. We wanted the whole process instead: not just whether the agent got
+it right, but how much work it took to get there, and how that shifts across models, library revisions, and
+tasks. We measured exactly that, using transformers as our case study.</p>
+<p>Here, we will introduce a tool specific benchmark focusing on how the answer was found, and provide a simple 
+implementation of one such harness, running entirely on open models driven by the
+pi coding agent, with the full sweep of
+models × revisions × tasks fanned out across Hugging Face Jobs
+so every run sees identical hardware.</p>
+<p>But, how do you optimize software for agents?</p>
+<p>We're strong believers in the following two software principles:</p>
+<p>This remains the same within the realm of agentic-optimized tooling, and, for once, the two are directly tied to
+each other.</p>
+<p>You want your tool to exist for an agent: it needs to be discoverable. The API needs to be clear and the docs
+need to be extensive. They need to be structured in a way that the agent has rapid access to the useful files and
+examples. If you want your tool to work for an agent, then you should test it for agentic-use.</p>
+<p>We'll use transformers as an example throughout this blogpost: agents using it to solve ML tasks (classifying
+text, captioning images, transcribing audio), not contributing code to it; though the harness was designed to work
+with any tool that can be operated from the command line.</p>
+<p>Our intuition on transformers was that usage could be dramatically simplified
+with a few changes: a CLI, a Skill, and self-contained, task-specific examples. This is the same recipe
+recently applied to the hf CLI, redesigned to be agent-optimized,
+where agents used 1.3–1.8× (and up to 6×) fewer tokens. We wanted to know whether that kind of win generalizes, and
+whether it could be useful for transformers as well.</p>
+<p>Intuition is a powerful tool, but we wanted more evidence before we opened PRs that add several thousand lines of code to such a widely used codebase as transformers. We set out to measure what success looks like.</p>
+<p>Two agents can both produce the correct label for a sentiment-classification task,
+but one:</p>
+<p>Both reach POSITIVE (0.9999), and here are the two paths an agent actually took on this exact task:</p>
+<p>Both methods reach the same result. But they have very different profiles in cost, latency, token usage, and failures.</p>
+<p>If your evaluation only checks the final string, you're blind to these as well as
+whether a change you shipped to the library (a CLI improvement, better error messages, a
+Skill) actually helped agents.</p>
+<p>Our goal with this harness is to evaluate how much work
+an agent has to do to perform a given task, and whether changes to the library improve performance.</p>
+<p>A few words on how we'll evaluate agents here.</p>
+<p>We run every task under three variants (or "tiers"); three different ways an agent can come at transformers:</p>
+<p>These aren't nested: skill doesn't contain clone (it ships curated docs, not the source tree), and neither
+strictly contains the other, each gives the agent a different kind of help. As we'll see, a model can sometimes 
+do better on clone than on skill.</p>
+<p>Not all models driving agents are equal, and their difference changes what you should look at when running them.</p>
+<p>At one end, you have the largest, most capable open models. On reasonably common tasks,
+these should get the right answer, eventually. For them, task completion saturates near
+100% and stops telling you much about your tool; a more relevant benchmark is the effort
+it took the agent to get there: how many turns, tokens and seconds it took, and whether they walked a clean
+path or used deprecated APIs.</p>
+<p>Local models vary widely in size, and so do their abilities.
+Metrics such as "match %" are more relevant than for their larger counterparts,
+as you can see how model sizes/capabilities affect results on your specific
+tool.</p>
+<p>This harness not only provides guidance to library maintainers on how to improve a repository for agent interactions, it also helps assess how different agents and models perform on the tasks users care about.</p>
+<p>The harness scores every run on several axes, so that you can ask what actually matters
+for each class of model:</p>
+<p>All of it lands in a report you can directly examine:</p>
+<p>The live report: Overview, Coverage, and Results, all client-side.</p>
+<p>And because it captures the native agent trace of every run, numbers are just the beginning: you
+can read exactly what the agent did, command by command. The traces are shareable
+through the Hub's agent-traces viewer:</p>
+<p>A run rendered in the Hub's agent-traces viewer: MiniMax-M2.7 on the answer-question task.
+Open this trace on the Hub ↗</p>
+<p>Before the results, a quick recap of the setup. Each run varies four things: the model driving the agent,
+the transformers revision it runs against, the task, and the tier (bare / clone / skill).
+As discussed, we look at different metrics for the two different model categories.</p>
+<p>Since a large open model will usually get to the correct result, what you're really
+measuring is the effort it took to do so. Did it take ten turns or one? Did it follow
+an API path you deprecated because it trusted obsolete documentation? Did it hit an
+error you hadn't foreseen?</p>
+<p>The natural experiment is to fix one strong model and vary the tool's
+revisions: the successive git versions of transformers we test against, from released tags like
+v5.8.0 and v5.9.0 to the specific commit that introduces the CLI and Skill. We want to watch whether the load
+it puts on the agent goes up or down. We used the harness on transformers to check
+whether adding a dedicated CLI and Skill actually lightened the agents' work.</p>
+<p>For the three large models we used in our tests, the average time spent on all tasks indicates that the Skill commit
+results in less time spent working on the tasks:</p>
+<p>Median time per revision, by tier: the skill commit (green dot) is the fastest.</p>
+<p>On the other hand, in the experiments in which we cloned the repository, we can see a significant increase
+in token consumption due to the commit that introduced the CLI and examples, as we'll see in a moment.</p>
+<p>Median new tokens per revision, by tier: the clone variant jumps once the CLI lands in the repo.</p>
+<p>Reading the clone-variant traces explains why. The commit adds a command, but it also ships the
+CLI's implementation and a set of cli/agentic/*.py usage examples into the repository directly.</p>
+<p>On the clone variant the agent has a full transformers checkout in front of it, and roughly a third of the runs go read the new
+surface (the /cli/ tree and the example scripts) to learn the interface before calling it. This raises the
+median input from ~4k to ~6.4k tokens.</p>
+<p>The two charts are then two sides of one tradeoff: the commit buys the large models less time 
+(they reach for the CLI instead of debugging Python) at the cost of more
+tokens (they read the code that taught them the CLI). A tradeoff worth knowing about before merging PRs.</p>
+<p>One caveat works in the CLI's favor, though, which isn't benchmarked yet: the cost of reading it is amortized 
+with successive runs. Our setup is built for one-off experiments. Each run is a fresh agent that rediscovers 
+the CLI from scratch, so it pays the discovery cost every time. In real usage an agent learns the interface 
+once and then solves task after task within the same session, amortizing that cost across many requests. The
+token bump we measure here is closer to a worst case than to what a user would see day to day.</p>
+<p>Open models give us fine-grained control over the variables that matter most here: size, configuration, quantization,
+provider, training, and anything that would differ from one model to the next. They're also where a good tool surface
+matters most: a small model asked to "use transformers to do X" on a bare environment can
+guess an API that changed some releases ago, may do unnecessary tool calls, and can
+get the wrong answer.</p>
+<p>So here the experiment is the opposite of the above: hold the revision and sweep the model. This helps
+see which models actually take care of the task, not just by token count and time,
+but down to which ones can't reliably handle the tool calls. Our intuition is
+that the smaller the model, the harder both tool use and the task get; we ran the
+harness across a range of model sizes to test exactly that:</p>
+<p>Match % across models, by tier: the skill tier lifts the larger models but drops the smaller ones.</p>
+<p>which also seems to be correlated with the number of tokens ingested</p>
+<p>Median new tokens across models, by tier.</p>
+<p>A note on fair comparison: naively averaging across tasks is misleading when
+coverage is uneven (a model that only finished the quick tasks looks fast). The
+report has a "shared tasks only" toggle (across models and/or revisions) so
+you compare like-for-like, and a Coverage heatmap so you can see exactly which
+task × revision × model cells actually ran.</p>
+<p>Two things come together here: how to look past whether the agent succeeded to what it did and how it
+did it; as well as the first results we pulled out of the harness.</p>
+<p>Match %, tokens, and time tell you the cost of a run but don't tell you much about what happened under the hood.</p>
+<p>This is why we've introduced the concept of markers. A marker is a named pattern the profile (the
+small per-tool plugin that teaches the harness how to build and drive a given library) matches against
+a run.</p>
+<p>It is a one-line label for a behavior you care about, checked against the shell
+commands the agent ran, the code it wrote, the files it read, or its final
+answer. A run can fire several markers or none; the report shows how often each one fired,
+per model and per revision.</p>
+<p>For transformers we declare a handful but we'll only look at the two most relevant ones:</p>
+<p>These are what we watch to see whether a change actually shifted the agent's behavior. Interestingly here,
+the larger the model, the more it leverages the new context instead of using its memory; therefore leveraging
+the newly introduced CLI.</p>
+<p>CLI adoption by tier across models: only the skill tier reaches for it, and more so as models grow.</p>
+<p>CLI adoption is new: the CLI lands in a single commit, isn't in any model's training data, and is only
+lightly documented. The effect is clear: it's the Skill variant, the one that ships the CLI's
+documentation, that actually reaches for it, at 55.3%.</p>
+<p>Comparing the commit across model sizes, the CLI + Skill helps the bigger models: on the skill tier, Kimi and the other large agents reach for the CLI and finish in fewer turns. (On clone they spend more input tokens first, reading the new CLI code, as we saw above, so the win shows up in time and turns, not raw tokens.)</p>
+<p>Kimi-K2.6, GLM-5.1, and MiniMax-M2.7 across revisions</p>
+<p>But in some smaller-model settings, it appears to hurt performance. One plausible explanation is that small
+models lean on memorized API patterns, reproducing pipeline(...) snippets
+they've seen in their training data. The new concepts are then a larger
+surface for them to get wrong. You can watch this directly on the harness: lower
+match %, more retries, the cli marker barely firing. It is particularly striking on the Qwen3-4B model:
+the Skill barely changes its match rate yet its cost distribution is significantly affected.</p>
+<p>Almost all of that comes from the clone tier. The checkout now contains
+the CLI's implementation and cli/agentic/*.py examples, and the 4B agent reads them in bulk: its median new
+tokens jump from ~2.4k to ~23k, with time and output skyrocketing as well, for no gain in
+accuracy.</p>
+<p>Qwen3-4B across revisions. The CLI + Skill commit fans the cost distribution wide open, on the clone tier the agent reads the newly-shipped CLI source in bulk (~10× the new tokens), for no gain in match %. (repeat tokens stays flat: this setup uses no prompt caching.)</p>
+<p>Sometimes, though, the Skill breaks correctness outright. Reading the traces shows how, for example for Qwen3-14B: 
+adding the Skill drops its overall match rate from 67% (bare) to 43%, and on the simplest tasks the collapse is very
+visible: classify-sentiment goes from 100% on the clone variant to 0% with the Skill.</p>
+<p>Qwen3-14B on classify-sentiment, by tier: clone (blue) holds at 100% across revisions, but the Skill variant (green) collapses to 0% at the CLI + Skill revision.</p>
+<p>Looking at the traces, the model mistakes the CLI for a tool it can call directly (as in an agentic-harness
+tool, like web-search). The Skill is not an executable tool: it's documentation loaded
+into the agent's context, and the transformers CLI is only ever meant to be run from the shell (via bash); so this
+will not work.</p>
+<p>Qwen3-14B reads the Skill and, in 39 of its 56 Skill runs, either emits a transformers(command="classify", ...)
+tool call (a tool that was never registered) or, finding nothing like it among its read/bash/edit/write
+tools, concludes it can't run a model and gives up. Either way, rather than fall back to the one-line
+pipeline(...) that scored 100% on the clone checkout, it declares the task impossible.</p>
+<p>Qwen3-14B on classify-sentiment (Skill variant): it reasons that read/bash/edit/write can't run a model, and gives up.</p>
+<p>This is exactly what we built the harness to catch: the same change that speeds the large models
+ends up breaking the small ones, which seemed a bit counterintuitive to us at first and something we'd likely have
+shipped as-is. The takeaway for maintainers: agent-facing APIs should be evaluated across model sizes, because a
+new affordance can reduce work for strong models while adding ambiguity for smaller ones. It also hints at a fix:
+rather than hand-write a Skill and check it after the fact, you could generate and validate one against the weaker
+models up front.</p>
+<p>This is exactly what Upskill does: it turns a strong model's solution into 
+a Skill only when it measurably helps the smaller ones.</p>
+<p>The harness is one CLI, agent-eval. Install it, run a suite, fan it out across models × revisions on HF Jobs, and publish the
+report as a Hugging Face Space.</p>
+<p>Trusted local use only. The harness runs a coding agent with bypassed permissions and executes code from
+whatever revision you point it at, and traces can contain prompts, output, and local paths. See
+SECURITY.md before pointing it at code you didn't write or sharing results.</p>
+<p>The full, kept-current setup and usage instructions live in the README.</p>
+<p>Checking the final answer tells you whether an agent can use your library. It
+doesn't tell you what it costs: the turns, tokens, errors, and the path it took to
+get there. This harness measures that, across the revisions and models you pick.</p>
+<p>On transformers, it caught something we'd have shipped on faith: the CLI + Skill
+helps the largest open models and hurts the smallest ones. Worth knowing before merging!</p>
+<p>It's profile-based, and designed to be adaptable: point it at your own library, define
+a few tasks and their expected answers, get the same report. Code and tasks are in
+the repo, traces are on the Hub.
+Let us know if you use it for your project!</p>
+<p>This harness stands entirely on
+pi, Mario
+Zechner's coding-agent CLI: it drives every open-model run, and only needs an
+HF_TOKEN to serve a model, which is what made the open-model sweep practical at
+all.</p>
+<p>Thanks to the model builders and inference providers behind the models we
+swept. Across the board they performed well above what the bare baseline would
+suggest.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://developers.googleblog.com/benchmarking-moe-training-on-ironwood-part-1-scaling-to-8k-chips/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://huggingface.co/blog/is-it-agentic-enough" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>180B Parameters, 32GB of RAM: Pushing MoE Inference to the Limit with Transformers</title>
+    <title>What You Can Build in 24 Hours with Small Language Models on a Lenovo ThinkStation PGX (NVIDIA GB10)</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9719.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,176 +15,72 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>180B Parameters, 32GB of RAM: Pushing MoE Inference to the Limit with Transformers</h1>
+        <h1>What You Can Build in 24 Hours with Small Language Models on a Lenovo ThinkStation PGX (NVIDIA GB10)</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-18</p>
         
         <div class="article-body">
-            <img src="https://huggingface.co/blog/assets/moe-expert-streaming/thumbnail.png" alt="180B Parameters, 32GB of RAM: Pushing MoE Inference to the Limit with Transformers" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://cdn-uploads.huggingface.co/production/uploads/6a725daa5ca641a21ab61956/xwsPBv6EmWbRSZIAiZMyB.png" alt="What You Can Build in 24 Hours with Small Language Models on a Lenovo ThinkStation PGX (NVIDIA GB10)" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://huggingface.co/blog/assets/moe-expert-streaming/thumbnail.png" alt="180B Parameters, 32GB of RAM: Pushing MoE Inference to the Limit with Transformers" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://cdn-uploads.huggingface.co/production/uploads/6a725daa5ca641a21ab61956/xwsPBv6EmWbRSZIAiZMyB.png" alt="What You Can Build in 24 Hours with Small Language Models on a Lenovo ThinkStation PGX (NVIDIA GB10)" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Streaming MoE experts directly from SSD gets within 6% of Strata on token generation.</p>
-<p>I've been trying to rely less on online models and run bigger ones locally.
-At home I have a PC with two RTX 4090s (let's call it Orthrus - the two-headed hound
-of Greek mythology), and for work I have a MacBook M5 with 32G of unified memory.</p>
-<p>Orthrus runs on Windows 11, because my kids play games all the time. I had a
-dual boot with Ubuntu, but their games ended up taking most of the two
-terabytes of disk.</p>
-<p>I am also a huge fan of RMD (rooms moving development): one hour in the kitchen
-sipping my coffee, two hours at my office desk, then the sofa. A fixed desktop
-tower is not for me.</p>
-<p>My first experiment was to run Qwen 3.8 27B with llama.app on Orthrus and use
-it from my laptop through pi. That model does the coding tasks, an online
-model like Opus does the orchestration, and the second RTX runs a FIM model for
-auto-completion in Neovim.</p>
-<p>When I talked about this on social networks, I got very strong feedback: use
-Strata with Qwen3.8-Flash-Next.</p>
-<p>Strata is an inference engine for MoE models like Qwen. Only the hot experts
-stay in VRAM, the rest goes to RAM, or even to disk. Experts are 90%+ of a MoE
-model's weights, so a 180B model like this one can run on a GPU with much less
-memory. Like my RTX 4090!</p>
-<p>It works on a laptop too, and I stumbled on
-this blog post doing
-exactly that: Qwen3.8-Flash-Next on a 32 GB Mac M4, faster than llama.cpp, at
-13.5 tok/s.</p>
-<p>That's too slow for how I use coding agents, but it's an interesting itch to
-scratch. A whole range of MoE models don't fit in a MacBook's unified memory and
-could run at a decent speed.</p>
-<p>Before committing to Strata, I looked at what llama.cpp, vLLM and Transformers
-do when a MoE model doesn't fit. Three questions matter: where do the experts
-live, where does the expert matmul run, and what moves on each token?</p>
-<p>llama.cpp maps the GGUF file with mmap and can keep the experts on the
-CPU (--cpu-moe, --n-cpu-moe N, -ot "exps=CPU", or --fit on to pick for
-you). Those experts are also computed on the CPU, so only the activations
-cross PCIe, never the weights. Great when the experts fit in RAM. When they
-don't, the page cache thrashes. A GPU expert cache (--moe-cache-mib) just
-landed, but it fragments the graph (2 splits per token become 50) and loses
-~10% even when everything fits.</p>
-<p>vLLM's --cpu-offload-gb N puts N GB of weights in pinned RAM, and kernels
-read them in place over PCIe. For a MoE layer, that's only the routed experts,
-but nothing is cached: a hot expert crosses PCIe again on every token, and
-there's no disk tier. By default the offloaded weights include dense layers,
-read on every token; --cpu-offload-params experts keeps it to the experts. That fits vLLM's big
-batches, which touch almost every expert anyway, less so one user on one GPU.</p>
-<p>Transformers offloads through Accelerate (device_map="auto",
-offload_folder), one module at a time: hooks copy its weights to the GPU
-before forward. For a MoE, that module is a layer's whole expert bank, so
-every token copies every expert of every offloaded layer to use 8 or 10 of them.
-No cache, no notion of routing. And on a Mac, CPU and GPU share the same memory,
-so "offload to CPU" frees nothing.</p>
-<p>I ran all of them on Qwen3.6-35B-A3B on one A10G (24 GB), with plenty of RAM,
-and Harry Mellor reran vLLM with better flags:</p>
-<p>Offloading only the experts doubles vLLM's speed, and FP8 helps on top (half
-the bytes per expert, more of the model on the GPU). vLLM's other offload
-backend, which copies groups of layers ahead of time, ran under 1 tok/s.</p>
-<p>If the experts fit in RAM, llama.cpp is hard to beat. If they don't, you have to
-stream only what the router picks, through a bounded cache, fast enough that the
-SSD is the bottleneck and not Python, ideally reusing the model's fast expert
-kernels. That's Qwen3.8-Flash-Next on a 32 GB Mac, and Transformers couldn't do
-it out of the box.</p>
-<p>Strata was already too slow for me on the laptop, and Transformers was not going
-to beat it anytime soon. But the Accelerate path was so far off that I wanted to
-try fixing offloading in Transformers itself, with the big model on my laptop as
-the target, knowing it would probably stay too slow for how I work.</p>
-<p>All of the code was built with AI: the Transformers PR, the model-specific
-package and the Metal kernels. My part was choosing what to try, reading the
-profiles, and deciding what to keep. Everything is in a Space:
-tarekziade/moe-expert-streaming.</p>
-<p>I started with OLMoE-1B-7B, which fits in memory, so I could compare every token
-with vanilla Transformers.</p>
-<p>First version: experts on disk, an LRU cache on the device, and a Python loop
-running one expert at a time. With every expert already cached, it did 10.1
-tok/s. Vanilla did ~32. The I/O was fine, my loop was not: vanilla uses
-grouped_mm, which runs all the experts of a layer in one kernel.</p>
-<p>The fix, and the key idea of this project, was to turn the cache into a slot
-pool: one preallocated device tensor shared by all layers, plus a per-layer
-table from expert id to slot. Remap the router's expert ids to slots and the
-pool looks like a regular expert bank, so grouped_mm runs on it as is. No
-custom expert matmul needed. That got it to 34.6 tok/s, against 38.1 for
-vanilla.</p>
-<p>I then turned the standalone loader into an option of from_pretrained, in
-huggingface/transformers#50717.
-To try it, install Transformers from that PR:</p>
-<p>Then, moving from OLMoE to the real target, Qwen3.8-Flash-Next:</p>
-<p>That repo
-holds the output of the project's
-conversion script:
-the dense weights, the experts quantized to 3 bits, and the n-gram table.</p>
-<p>Experts mapped to "disk" go through the streaming path instead of Accelerate's
-offload: the loader skips their tensors and MoE layers switch to an offloaded
-implementation. Misses are read by 8 I/O threads, one contiguous read per
-expert. The next two layers' routers run early on the current hidden states to
-guess which experts to prefetch. Experts can be quantized offline so reads are
-smaller. It works for MoE models with the standard experts layout.</p>
-<p>The API is still being discussed with the Transformers maintainers. The
-device_map form came out of that, and quantized experts will probably go
-through the per-layer quantization plan of
-#50245 rather than
-their own option.</p>
-<p>Qwen3.8-Flash-Next has 48 layers of 512 experts (10 active), 121 GB in FP8.
-Streaming them isn't enough: there's also a 51 GB n-gram embedding
-table that needs its own disk path. So:</p>
-<p>The conversion takes ~5 hours. After loading, it uses ~18 GiB, and a 6K prompt
-peaks at 25.4 GiB. That's about the limit: I have to close the browser, or macOS
-starts swapping.</p>
-<p>The model-specific bits (the n-gram table, Metal kernels) live in a small
-package, moe-expert-streaming,
-on top of the PR. The first version ran at about 10 tok/s.</p>
-<p>Then I installed Strata on the same M5, with the same prompts:</p>
-<p>Strata 0.1.60 used IQ3_XXS experts. Both ran greedy, with thinking, MTP and
-speculative drafts off, and 1,024-token prefill chunks. The full setup and raw
-results are on the Space's
-details page.</p>
-<p>I also tried vllm-metal, vLLM on
-Apple GPUs through MLX, which recently got expert offloading. It streams the
-routed experts from an MLX checkpoint through a bounded cache, like this
-project. But it can't run Qwen3.8-Flash-Next on 32 GB, for the n-gram reason
-above: only the experts are streamed, and the n-gram tables stay in memory.
-That's 32 GB in the MLX checkpoints on the Hub, before the ~5 GB of dense layers and any expert cache.</p>
-<p>Most of the time wasn't spent on experts. Here's what helped:</p>
-<p>Here's one MoE layer for one token, as it runs now:</p>
-<p>These are the final results after these optimizations on the same M5 with the same prompts:</p>
-<p>That's about 6% behind Strata on short decode, with slightly faster prefill,
-all through Transformers.</p>
-<p>Most of what's left is host round trips, ~10 ms per token. Waking up after a
-sync is only ~1 ms of that. The rest is the GPU running dry while Python queues
-the next layer. Strata queues the whole token's work up front, and the GPU waits
-on a Metal shared event at each layer while the host reads experts. PyTorch
-doesn't expose that. I tried to fake it with a kernel spinning on a flag the CPU
-writes, and the GPU took anywhere from a second to never to see the write. The
-real fix would be a native op on PyTorch's MPS stream, with a risk of hangs, so
-I haven't built it.</p>
-<p>It runs at ~14 tok/s, close to Strata, and it's still too slow for how I use
-coding agents. Orthrus keeps doing the real work.</p>
-<p>Transformers didn't beat Strata, and closing the last ~6% would take deeper
-changes in the stack, starting with control over that per-layer sync, which
-PyTorch doesn't give you today. The interesting part is how it got that
-close: streaming only the routed experts, a bounded cache that grouped_mm runs
-on as is, and a few targeted Metal kernels. There's no C++ extension in the
-project: just Python, Metal kernels compiled at runtime with
-torch.mps.compile_shader, and prebuilt kernels from the Hub.
-All the Metal kernels written for this experiment are now
-published on the Hub,
-and the project loads them from there.</p>
-<p>Beating Strata was never the only goal, though. Building this was a great way
-to learn how MoEs and LLMs work from a systems perspective: how sparse the
-routing really is, how much an expert cache buys you, where memory bandwidth
-goes per token, and how much time the host and the GPU spend waiting on each
-other. Transformers makes all of that easy to poke at, one module at a time.</p>
-<p>The generic expert streaming implementation is in
-huggingface/transformers#50717,
-and the benchmarks are in the Space.
-Feedback on the approach and the API is welcome.</p>
-<p>Thanks to Pedro, Lysandre and Arthur for their excellent feedback, and to Harry
-for helping test vLLM.</p>
-<p>Finally, thanks to Niko Veit for Strata.
-Strata set the bar for what's possible with expert streaming on consumer
-hardware, and having those numbers to chase is what pushed this work as far as
-it went.</p>
-<p>Generate text with Qwen3.8 using streamed experts</p>
-<p>Generate text with Qwen3.8 using streamed experts</p>
+                <p>Dharma-AI was one of the startups Lenovo and NVIDIA selected for their hackathon. There, we trained two models, quantized two, served four at once and let two of them keep learning overnight, all on one ThinkStation PGX. This is the architecture, the training runs, the continuous learning loop, the numbers we measured, and where it still falls short.</p>
+<p>On November 28 and 29, five of us from Dharma spent the weekend at Lenovo's factory for a hackathon run by Lenovo and NVIDIA. The brief was to build something on the ThinkStation PGX, Lenovo's desktop machine built on the NVIDIA GB10 Grace Blackwell chip with 128 GB of unified memory, and push the hardware as far as it would go.</p>
+<p>We spent the two days on a problem that companies in regulated sectors keep bringing to us: letting people use the AI assistants they already rely on without letting sensitive company information leave with every prompt. For a large company, that information is its competitive edge: proprietary research, technical know-how, product designs, pricing models and client contracts. It took years to build and it is what sets the company apart in its market. Once it reaches a third-party API, the company no longer controls where it is stored, who can read it or whether it ends up in someone else's training data.</p>
+<p>In those two days, on that single GB10, we trained two models, quantized two, served four models for inference at the same time, and set up two continuous learning loops that updated the trained models four times overnight. What follows is the design, the numbers we measured on the machine, and the places where those numbers are not yet where we want them.</p>
+<p>Generative AI is already part of daily work, including in companies that forbid it. In a Gartner survey of 302 cybersecurity leaders, run from March to May 2025, 69% of organizations suspected or had evidence that employees use public GenAI tools the company prohibits. Gartner also predicts that by 2030 more than 40% of enterprises will face security or compliance incidents caused by that unauthorized use.</p>
+<p>Banning the tools has not stopped the use. Without a perimeter, sensitive information is already leaving, with no control and no record. What most companies still have to settle is what crosses the boundary when people use external AI, and who decides.</p>
+<p>The usual answer is a filter that strips personal data before a prompt leaves. We tested that idea against the demo documents we prepared, and it breaks in three places.</p>
+<p>(The CPF is the Brazilian individual taxpayer number, the most common personal identifier in the documents our clients handle.)</p>
+<p>The decision about what leaves cannot rest on personal data alone. It has to consider what the content is and what the task needs.</p>
+<p>Every request, from anyone in the company, is classified on the PGX into one of three levels of confidentiality, page by page. The level depends on what makes the content sensitive.</p>
+<p>The line between the first two levels is what makes the content sensitive. A PIX (Brazil's instant payment system) receipt is sensitive because of the names, CPFs and account numbers it carries, and without them the task still makes sense. A tender bid is sensitive because of its numbers, and those numbers are the task.</p>
+<p>The system fails closed. If the anonymizer or the placeholder vault is down, nothing leaves. If the local model is down, the user gets an error, never a silent fallback to the cloud.</p>
+<p>Everything runs on a single ThinkStation PGX inside the company. The external models sit outside it and only ever see placeholders.</p>
+<p>Every decision goes to a log, for audit and for the next round of training. The four cases we used in the demo show the route the policy assigns to each kind of request.</p>
+<p>The second decision is also a cost decision. Easy work never pays for an API call, medium work pays for Sonnet, and only complex work pays for Opus.</p>
+<p>The gateway is a FastAPI service on the PGX that speaks the Anthropic Messages format. The assistant's client points at it as if it were the model endpoint, so nothing changes for the employee. The routing rule fits in a few lines, shown here simplified:</p>
+<p>The perimeter rests on three specialized models, each built for one step, next to a larger local model that writes answers. Two of the three were trained on the PGX during the hackathon. The third, our OCR, came from our research, with its next version.</p>
+<p>On our published benchmark of Brazilian documents, DharmaOCR scores 0.925 against 0.833 for Claude Opus 4.6, the best general model we tested (paper). For the hackathon we brought the version that comes after it.</p>
+<p>General models split their vocabulary across dozens of languages. With VocabX we rebuilt the tokenizer for the Portuguese of Brazilian documents, in two steps:</p>
+<p>The final vocabulary has 83,831 tokens, a third of the original. Training DharmaOCR V2 on it took three stages: a warm-up that updates only the new embedding vectors, then SFT, then a masked DPO stage, the same preference training we use against text degeneration.</p>
+<p>A smaller output vocabulary shrinks the embedding and output layers, and macros shorten the sequence the decoder has to generate, so the model does less work per step and takes fewer steps per page. On the PGX the model runs in NVFP4, a choice that follows from the hardware.</p>
+<p>The PGX is built on the NVIDIA GB10 Grace Blackwell Superchip. Its Blackwell GPU has fifth-generation Tensor Cores that run NVFP4 in hardware, from the block scaling to the 4-bit matrix operations (NVIDIA). Against FP8 it cuts model memory by about 1.8x, and NVIDIA reports 1% or less accuracy loss on DeepSeek-R1. The GB10 also reaches its peak compute in this format, up to 1 petaFLOP of sparse FP4 (NVIDIA). On a machine where every process shares the same 128 GB of memory, that saving decides how many models fit at once. Following this, we quantized DharmaOCR V2 to NVFP4 during the hackathon.</p>
+<p>The anonymizer is Qwen3.5-2B with a rank-16 LoRA, trained to return only each sensitive value and its label. Code, not the model, builds the placeholders, so the model never has to keep count or stay consistent across a long document. Its 19 labels follow the LGPD, Brazil's data protection law, and guidance from the ANPD, the national data protection authority: person, CPF, bank account, PIX key, address, health data, secrets and others.</p>
+<p>We trained it on the PGX during the event: 7,695 documents, two epochs, 68 minutes, with a memory peak of 10.95 GB on the GB10. The training data combines open datasets with documents from our own generator. With synthetic data, a request goes through it like this:</p>
+<p>We evaluated the full pipeline as it is served, model plus output validation plus regular expressions, on November 28, on the PGX's own vLLM, with fixed samples from five sets.</p>
+<p>The last column is the one a perimeter should be judged by. Entity-level recall of 96.2% sounds close to done, but the secrets set has long documents with 10 to 20 entities each, and missing one is enough to leak the document. On that set 15% of documents had a leak. Credentials are the hardest case for this model and a problem we left for the work after the hackathon. They are the first item on the anonymizer's list.</p>
+<p>The model returned valid JSON on 100% of the 1,313 documents. We also quantized it to NVFP4: it shrinks to 2.8 GB and loses about one point of recall. With 128 GB available, we serve it unquantized, because a missed entity matters more here than the memory saved.</p>
+<p>The decision model is a fine-tune of d1-600M. It generates no text. It reads the instruction and the content and returns a probability for each option, with zero output tokens, which is why a decision costs about 60 ms. Each request makes two kinds of local call:</p>
+<p>At the event we generated a synthetic dataset of 3,000 documents with instructions, in two blocks, one for each call. Training used 2,403 documents and ran for 3 epochs and 726 steps, with a learning rate of 2e-5 on the trunk and 1e-4 on the classification head. It finished in 51.4 minutes on the PGX.</p>
+<p>The held-out test has 298 synthetic documents, 481 pages and 137 requests. Page-level sensitivity reached 98.5% accuracy and 98.3% macro F1, and complexity reached 98.5% accuracy, underestimated in 0.7% of requests. The confusion matrix shows where the sensitivity errors fall.</p>
+<p>Precision on sensitive content is 100%, so the model raised no false alarms. All 7 errors go in the other direction, toward letting something out.</p>
+<p>That is the error that matters in a perimeter. Of 93 non-anonymizable pages, 5 were not recognized: 2 would have left as placeholders and 3 in the clear. This is also a test on synthetic data from the same generator that produced the training set. In end-to-end rounds with our demo documents, the model let confidential content through as anonymizable. The next section shows how far real traffic was from the synthetic test.</p>
+<p>The decision model scored 98.5% on its synthetic test and 68.0% on real traffic. One night of continuous learning took it to 87.6%, with no human labels and without stopping the service.</p>
+<p>The drop was expected. The decision model started from a synthetic, generic dataset that knew nothing about the context it would serve, and real requests looked different. We built that dataset during the hackathon itself: a frontier model generated it from a short prompt with little context while we worked on the rest of the system, and no one reviewed it. Outside a hackathon we would have used more robust synthetic data generation to bring the dataset closer to real traffic, and reviewed selected cases by hand to keep it consistent. At the event we skipped both for lack of time and resources.</p>
+<p>Even with those techniques, though, a model in production meets a distribution that drifts away from synthetic data, and even from past real data. It is the reason we put continuous learning inside the perimeter from the first day, instead of leaving it for a later phase.</p>
+<p>We set up two loops, one for each model trained at the event (the anonymizer and the decision model). When demand is low, Nemotron becomes the teacher of the anonymizer and the decision model, using the requests that passed through the PGX over time. Each loop has four parts: a judge, a shadow learner, a trigger and a gate.</p>
+<p>Nemotron reviews the logged calls of the anonymizer and the decision model. For the anonymizer it gives a verdict per extracted item (correct, excess, or right value with the wrong label) and lists what was missed, with consensus across several passes. For the decision model it picks the option it considers right.</p>
+<p>The judge shares a vLLM server with real users, so it has to be preemptible. Nemotron runs with four request slots and the judge uses one request at a time. A worker polls the server's /metrics endpoint. When a user request shows up on the local route, the worker closes the judge's connection, vLLM aborts the generation and frees the slot, and the worker keeps the partial output. Later it resumes from that point, and the prefix cache makes the resumption cheap. The user never waits behind the judge.</p>
+<p>Next to each production model (the champion) sits a shadow, a LoRA adapter that starts as a copy. Evaluation is prequential: each new judged call first scores the shadow, and only then becomes a training example. The shadow takes one gradient step per call, with replay of earlier examples.</p>
+<p>The two learners take turns on the GPU, and the decision model's learner only trains when no user is on the local model.</p>
+<p>A shadow becomes a candidate when the moving average of its gain over the champion has a confidence interval above zero. A candidate is then tested on an audited gold set, 150 documents for the anonymizer and 45 items for the decision model, with a paired bootstrap. It is promoted only if the improvement is statistically significant.</p>
+<p>Promotion swaps the adapter in memory, through an in-place adapter load on vLLM for the anonymizer and an admin endpoint on the decision model's server. There is no restart and no weight merge. If a shadow gets worse, it is reset to a copy of the champion.</p>
+<p>Nemotron's verdicts can be wrong, which is why promotions depend on the audited gold set. The judge only produces training signal.</p>
+<p>The PGX is what made this design fit on a desk. Its 128 GB of memory, shared by CPU and GPU, held the OCR, the anonymizer, the decision model, a 30B local model and both learning loops at once. Nemotron 3.5 30B-A3B runs whole in NVFP4 in about 24 GB, and the same machine served users while it trained models, on the CUDA and vLLM stack a datacenter runs.</p>
+<p>We measured the machine over the end-to-end test run, 1,728 requests, with continuous learning switched on.</p>
+<p>The serving layout, all in Docker on ARM:</p>
+<p>The three vLLM servers reserve 45% of the memory between them, which left room for the shadow learners to train while the gateway served requests. We are not publishing OCR or Nemotron latency from this run: both rise sharply when the GPU is shared with continuous learning, and the numbers we have reflect that contention.</p>
+<p>What we built is a sample of what smaller specialized models can do inside a large company. Deciding what can leave and protecting sensitive data are fundamental roles, and here they ran on models of 600M and 2B parameters, on a machine that fits on a desk. We arrived in Indaiatuba with our training, quantization and serving pipeline already in hand, and that is what made two days enough.</p>
+<p>Seen as a workload, the weekend was a scheduling problem. One GPU held four models in inference, two shadow learners and a judge, all competing for the same memory and compute through the night. Users did not wait because real-time requests came first, and training and judging filled the gaps. When a user arrived, the judge gave up its slot and resumed later. That was one desktop GPU. On server GPUs, with more memory and more cards, the same design runs at another scale.</p>
+<p>That is the problem we wrote about in GPU Management: Why Idle GPUs Are the New Grounded Aircraft and measured in Same Cluster, 33 Points More Utilization. Real-time inference cannot wait; training, judging and batch work can, and they belong in the troughs. On the PGX we wired that rule by hand for seven processes. Maquinaria applies the same discipline to whole clusters inside the client's own infrastructure, deciding which workload runs, when and on which GPU, and running the training techniques this loop used, SFT and GRPO among them.</p>
+<p>The other half of that argument showed up as well: specialization frees capacity, and orchestration spends it. The models that make the decisions are small, 600M parameters for the decision model and 2B for the anonymizer, and the OCR runs in 4 bits. That left room in the same 128 GB for a 30B generalist, two learners and a judge.</p>
+<p>The weak spots above set the order of the work.</p>
+<p>Specialized proprietary models can serve needs that are fundamental to large companies, such as keeping their most valuable data under their own control. In 24 hours, on a single desktop machine, this proof of concept ran three of them side by side and kept two of them learning. On professional infrastructure, such as NVIDIA B200 or B300 systems, the same approach has room for larger models, more data and many more users. Our thanks to Lenovo and NVIDIA for the machine and the weekend.</p>
+<p>Explore Dharma AI on Hugging Face to try our interactive demos, download our open-source models, and see how specialized AI systems perform in real enterprise applications.</p>
+<p>Extract text and tables from document images</p>
+<p>Extract text and tables from document images</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://huggingface.co/blog/moe-expert-streaming" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://huggingface.co/blog/Dharma-AI/lenovo-nvidia-hackathon-thinkstation-pgx" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
