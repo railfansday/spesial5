@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Your Back Button Is Breaking Accessibility: Restoring Focus When Users Return to a Product Grid</title>
+    <title>Choosing the Right Browser Storage for JavaScript Applications: localStorage, sessionStorage, and IndexedDB</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_10205.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,133 +15,88 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Your Back Button Is Breaking Accessibility: Restoring Focus When Users Return to a Product Grid</h1>
+        <h1>Choosing the Right Browser Storage for JavaScript Applications: localStorage, sessionStorage, and IndexedDB</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-18</p>
         
         <div class="article-body">
-            <img src="https://uploads.sitepoint.com/wp-content/uploads/medium_restore_a636db9e29.png" alt="Your Back Button Is Breaking Accessibility: Restoring Focus When Users Return to a Product Grid" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://uploads.sitepoint.com/wp-content/uploads/medium_Browser_Storage_Infographic_Workspace_2e9d7bfd83.png" alt="Choosing the Right Browser Storage for JavaScript Applications: localStorage, sessionStorage, and IndexedDB" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://uploads.sitepoint.com/wp-content/uploads/medium_restore_a636db9e29.png" alt="Your Back Button Is Breaking Accessibility: Restoring Focus When Users Return to a Product Grid" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://uploads.sitepoint.com/wp-content/uploads/medium_Browser_Storage_Infographic_Workspace_2e9d7bfd83.png" alt="Choosing the Right Browser Storage for JavaScript Applications: localStorage, sessionStorage, and IndexedDB" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
                 <p>Have 30-200 Employees? Make $50k-$500k selling your data for AI Training.</p>
 <p>Have 30-200 Employees? Make $50k-$500k selling your data for AI Training.</p>
 <p>Stay up to date with AI tools, model releases, and developer workflows that matter.</p>
-<p>Picture a keyboard user shopping for leggings. They tab through 40 product tiles, press "See more" twice, and open the 63rd item. It isn't quite right, so they press Back.</p>
-<p>A mouse user lands roughly where they left off. The keyboard user's focus is back at the top of the page, on the skip link or the logo. A screen reader user hears the page title and starts over from the header. To get back to tile 63, they have to tab past the navigation, the filters, and 62 products, and only if the "See more" content is still there.</p>
-<p>This happens on most product listing pages (PLPs), and an automated scanner won't flag it. Every element on the page passes. What's missing is the journey. This post explains why it happens and how to fix it with a small, framework-agnostic pattern.</p>
-<p>Browsers handle Back by restoring scroll position, which is a purely visual cue. Keyboard focus and a screen reader's reading position aren't reliably restored. Which one breaks depends on how the page was built:</p>
-<p>• Multi-page apps (classic server-rendered PLPs). A Back that misses the back/forward cache (bfcache) reloads the page from scratch. Scroll may come back, but focus starts at the document. A bfcache hit keeps the DOM, but browsers and screen readers still vary in where focus and the virtual cursor land.</p>
-<p>•  Single-page apps (React, Next.js, Vue). The router re-renders the grid on popstate. The old tile element no longer exists, so the focus that was on it is gone and moves to body.</p>
-<p>•  "See more" and infinite scroll. Tiles loaded by a click exist only in memory. After Back, the page often renders just the first batch, so the tile the user opened isn't in the DOM at all. Scroll restoration fails too, and focus has nowhere to go.</p>
-<p>A sighted mouse user can scan the grid and find their place again. A keyboard or screen reader user can only find it by moving through every element before it.</p>
-<p>The task still works by keyboard, but only by tabbing back through dozens of stops. That's the cost this fix removes.</p>
-<p>Treat this as a usability defect with WCAG backing, not a checkbox. That's how to frame it for product owners too: mouse users already get this behavior, and keyboard and screen reader users don't.</p>
-<p>1.       Remember which product the user opened and how many tiles were loaded, just before they leave the PLP.</p>
-<p>2.       Detect that they arrived back via Back or Forward, not from a fresh link.</p>
-<p>3.       Rebuild the grid to the same depth, including tiles revealed by "See more."</p>
-<p>4.       Focus the link inside the original tile, scroll it into view, and clear the saved state.</p>
-<p>Listen for clicks on the grid. Pressing Enter on a link also fires click, so this one listener covers both keyboard and mouse users. Key the saved state to the PLP's URL so a return to a different category doesn't pick it up.</p>
-<p>const KEY = 'plp-return';
-const grid = document.querySelector('[data-product-grid]');
-
-grid.addEventListener('click', (event) => {
-const link = event.target.closest('a[data-product-id]');
-if (!link) return;
-
-sessionStorage.setItem(KEY, JSON.stringify({
-url: location.pathname + location.search,
-productId: link.dataset.productId,
-loaded: grid.querySelectorAll('a[data-product-id]').length,
-}));
-});</p>
-<p>pageshow fires both on a normal load and on a bfcache restore. event.persisted is true for a bfcache restore. For a full reload, the Navigation Timing entry reports back_forward.</p>
-<p>function isBackForward(event) {
-if (event.persisted) return true;
-const [nav] = performance.getEntriesByType('navigation');
-return nav?.type === 'back_forward';
-}
-
-window.addEventListener('pageshow', async (event) => {
-if (!isBackForward(event)) return;
-
-const saved = JSON.parse(sessionStorage.getItem(KEY) || 'null');
-if (!saved || saved.url !== location.pathname + location.search) return;
-sessionStorage.removeItem(KEY);
-
-await ensureLoaded(saved.loaded); // see the next section
-
-const link = grid.querySelector(
-a[data-product-id="${CSS.escape(saved.productId)}"]
-);
-
-if (!link) {
-focusGridHeading(); // product sold out or filtered away
-return;
-}
-
-link.focus({ preventScroll: true });
-link.scrollIntoView({ block: 'center' });
-});</p>
-<p>•         Focus the link, not the card. The link is already in the tab order and has an accessible name, so a screen reader announces the product's name and nothing else. Don't add tabindex="-1" to the card's wrapper div.</p>
-<p>•         Separate the focus from the scroll. preventScroll followed by scrollIntoView({ block: 'center' }) keeps the tile clear of a sticky header. Also add scroll-margin-top to the tiles to meet 2.4.11.</p>
-<p>•         Have a fallback. If the product is gone, give the grid's heading tabindex="-1" and move focus there. Never leave focus on body.</p>
-<p>In an SPA, pageshow doesn't fire on route changes. Flag the return on popstate, then restore focus after the grid has rendered its products.</p>
-<p>let cameBack = false;
-if (typeof window !== 'undefined') {
-window.addEventListener('popstate', () => { cameBack = true; });
-}
-
-export function useReturnFocus(gridRef, products, ensureLoaded) {
-useEffect(() => {
-if (!cameBack || products.length === 0) return;
-const saved = JSON.parse(sessionStorage.getItem(KEY) || 'null');
-if (!saved || saved.url !== location.pathname + location.search) return;
-
-cameBack = false;
-sessionStorage.removeItem(KEY);
-
-ensureLoaded(saved.loaded).then(() => {
-requestAnimationFrame(() => {
-const link = gridRef.current?.querySelector(
-a[data-product-id="${CSS.escape(saved.productId)}"]
-);
-if (link) {
-link.focus({ preventScroll: true });
-link.scrollIntoView({ block: 'center' });
-}
-});
-});
-}, [products.length]);
-}</p>
-<p>You may be tempted to keep this state in history.state instead. Next.js and other routers manage history.state themselves, and writing to it can collide with them. A sessionStorage entry keyed by URL is the safer choice.</p>
-<p>The hardest case is a tile that wasn't in the first batch. The most reliable fix is to put the grid's depth in the URL. Each time "See more" loads a batch, update the query string with replaceState:</p>
-<p>async function onSeeMore() {
-const next = await loadNextBatch();
-const url = new URL(location.href);
-url.searchParams.set('shown', grid.querySelectorAll('a[data-product-id]').length);
-history.replaceState(history.state, '', url);
-next.firstLink?.focus(); // move focus to the first new tile
-}</p>
-<p>Now the server, or the SPA's data loader, can render the right number of tiles on Back, and ensureLoaded() has little left to do. As a bonus, a shared or bookmarked link reopens the grid at the same depth.</p>
-<p>If you can't change the URL, ensureLoaded(count) should fetch batches until the grid holds count tiles. Cap it so a slow network can't hang the page. If the cap is hit, use the heading fallback.</p>
-<p>The last line of onSeeMore matters too. After "See more," focus belongs on the first new tile, not on a button that may have moved or disappeared. It's the same problem in the other direction: the user should never lose their place in the grid.</p>
-<p>Automated tools can't see this bug, so test it by hand. Run each scenario with the keyboard alone, then with a screen reader:</p>
-<p>•         Open a tile in the first batch, press Back: focus is on that tile's link and it's visible.</p>
-<p>•         Open a tile revealed by "See more" (twice), press Back: the same tile, at the same depth.</p>
-<p>•         Apply a filter and a sort, open a tile, press Back: filters, sort and focus all survive.</p>
-<p>•         Press Back, then Forward, then Back again: focus is still correct and nothing is restored twice.</p>
-<p>•         Reach the PLP from a fresh link (not Back): focus starts at the top as normal.</p>
-<p>•         Remove the product from the results, press Back: focus lands on the grid heading, not body.</p>
-<p>•        Check the focused tile isn't hidden under a sticky header (2.4.11).</p>
-<p>•         Throttle the network to Slow 4G: restoration still completes, or falls back cleanly.</p>
-<p>Cover the pairings your users actually use: NVDA with Chrome or Firefox, JAWS with Chrome, and VoiceOver with Safari on macOS and iOS. Safari uses bfcache aggressively, so it's where the persisted branch gets exercised most.</p>
-<p>A tab-order overlay such as my free Tab Order Visualizer Chrome extension makes it easy to confirm where focus lands and what the next Tab stop is.</p>
-<p>Mouse users already get this behavior: Back returns them close to where they were. With about 40 lines of code, keyboard and screen reader users get it too. Remember the tile, detect the return, rebuild the grid and focus the link.</p>
-<p>It's also a reminder of what audits miss. A page can pass every automated rule and still make someone tab through 60 products to get back to where they were. Accessibility lives in the journey between pages, not only in each element on them, so test the journey.</p>
-<p>Have you run into this on your own PLPs? I'd like to hear how your team handled it, especially with infinite scroll.</p>
+<p>Modern web applications often need to remember information between page visits. A website might save a user's theme preference, temporarily preserve form data, or store records that need to remain available when the internet connection is interrupted.</p>
+<p>JavaScript provides several browser storage options for handling these requirements. However, choosing the wrong storage mechanism can create performance problems, unnecessary complexity, and security risks.</p>
+<p>For example, storing a small display preference does not require a database. On the other hand, an application that manages hundreds of structured records may quickly outgrow the capabilities of localStorage.</p>
+<p>Understanding the differences between browser storage technologies helps developers make better architectural decisions. This guide explores three commonly used options, demonstrates how to implement them, and explains when each one makes sense.</p>
+<p>Browser storage allows web applications to save information on a user's device rather than requesting the same information from a server every time.</p>
+<p>localStorage: Stores small amounts of data that remain available across browser sessions.</p>
+<p>sessionStorage: Stores information for the duration of a browser tab's page session.</p>
+<p>IndexedDB: Provides a client-side database for managing larger amounts of structured information.</p>
+<p>Although all three options store information in the browser, they have different capabilities and limitations.</p>
+<p>The following table summarizes their main differences.</p>
+<p>The right choice depends on the amount of information, how long it needs to remain available, and how the application will use it.</p>
+<p>localStorage is part of the Web Storage API. It provides a straightforward way to save small pieces of information in the browser.</p>
+<p>A common example is remembering a user's preferred theme.</p>
+<p>Consider a website that allows visitors to switch between light and dark modes. Instead of asking them to select their preference every time they return, the application can save the selection.</p>
+<p>The stored value remains available after the browser is closed and reopened, unless the user or application removes it.</p>
+<p>You can also update or delete stored information:</p>
+<p>One limitation of localStorage is that it stores values as strings. Developers who need to save objects or arrays must convert them into JSON first.</p>
+<p>This approach is useful for saving relatively small settings and preferences.</p>
+<p>However, developers should handle invalid JSON and storage exceptions in production applications. They should also avoid storing passwords, payment details, or sensitive authentication information in localStorage.</p>
+<p>Not every piece of information needs to remain available permanently.</p>
+<p>Consider a registration form with several fields. A visitor enters their name and email address but accidentally refreshes the page.</p>
+<p>Without temporary storage, the entered information might disappear.</p>
+<p>sessionStorage can help preserve this information during the current page session.</p>
+<p>Unlike localStorage, sessionStorage is associated with a particular browsing context. Its data normally remains available while the tab is open and is cleared when that page session ends.</p>
+<p>A practical use case is a multi-step application form.</p>
+<p>For example, a visitor might complete the first step of a form, move to the second step, and then return to the previous step. The application can retrieve the saved information instead of asking the visitor to enter everything again.</p>
+<p>Developers can also remove temporary information when it is no longer needed:</p>
+<p>One important distinction is that sessionStorage is not a secure storage mechanism. Sensitive information should not be placed there simply because its lifetime is shorter.</p>
+<p>localStorage and sessionStorage are useful for simple key-value information, but they are not designed for managing complex datasets.</p>
+<p>For applications that need to store structured records, IndexedDB provides a more suitable option.</p>
+<p>IndexedDB is an asynchronous browser database API. It supports transactions, object stores, indexes, and structured data.</p>
+<p>For example, consider an offline task management application. Each task might contain several properties:</p>
+<p>An application might need to store hundreds of these records and retrieve them based on their IDs or other properties.</p>
+<p>IndexedDB supports this type of requirement.</p>
+<p>The following example demonstrates how to open a database and create an object store:</p>
+<p>The indexedDB.open() method requests access to a database. If the database does not exist, the browser creates it.</p>
+<p>The onupgradeneeded event is used to create or update the database structure.</p>
+<p>Once the database is available, developers can create transactions to add, retrieve, update, and delete records.</p>
+<p>For a more detailed explanation of object stores, database transactions, and IndexedDB implementation, see SitePoint's guide on storing data in the browser with IndexedDB.</p>
+<p>IndexedDB is particularly useful when an application needs:</p>
+<p>To store structured records rather than simple preferences.</p>
+<p>To manage larger collections of information.</p>
+<p>To perform database operations asynchronously.</p>
+<p>It is worth remembering that browser storage is not a permanent backup. Users can clear website data, browsers can evict stored information under storage pressure, and storage availability varies by browser.</p>
+<p>Applications that need reliable long-term records should maintain an appropriate server-side backup.</p>
+<p>Choosing a storage mechanism should involve more than looking at how much information it can hold.</p>
+<p>Developers should also consider how frequently the application reads and writes data, whether operations need to be asynchronous, and whether records require more complex organization.</p>
+<p>For example, localStorage operations are synchronous. Reading or writing large amounts of information can block the browser's main thread.</p>
+<p>IndexedDB performs its operations asynchronously, making it more appropriate for larger datasets.</p>
+<p>These are starting recommendations rather than strict rules. The actual implementation should depend on the application's data model and user requirements.</p>
+<p>Even though browser storage APIs are relatively straightforward, incorrect implementation can create problems.</p>
+<p>Storing sensitive information: Browser storage is accessible to JavaScript running on the same origin. A cross-site scripting vulnerability can expose stored information. Avoid storing passwords, secret API keys, or sensitive authentication tokens in Web Storage.</p>
+<p>Ignoring storage limits: Browser storage is subject to quotas and browser-specific policies. Applications should handle failed writes and storage exceptions instead of assuming every operation will succeed.</p>
+<p>Saving unnecessary information: Storing duplicate or outdated records increases complexity. Remove data that the application no longer needs.</p>
+<p>Using localStorage for large datasets: Because Web Storage is synchronous and string-based, it is not an ideal solution for large collections of structured records.</p>
+<p>Ignoring data validation: Information retrieved from browser storage should not automatically be trusted. Validate stored values before using them, particularly when they influence application behavior.</p>
+<p>Developers should also remember that client-side storage is not a replacement for server-side authorization or database validation.</p>
+<p>Before implementing browser storage, identify what information the application needs to preserve.</p>
+<p>Does the information need to survive browser restarts?</p>
+<p>Does the application need to store simple strings or structured records?</p>
+<p>Will the application frequently read and update large amounts of information?</p>
+<p>Does the data need to be synchronized with a server?</p>
+<p>The answers will help determine which API fits the application.</p>
+<p>For official implementation details, the MDN Web Docs guide to the IndexedDB API provides useful information about database creation, transactions, object stores, and browser support.</p>
+<p>Browser storage plays an important role in modern JavaScript development. It allows applications to preserve user preferences, maintain temporary information, and manage structured datasets without making every operation dependent on a server request.</p>
+<p>localStorage is suitable for small persistent values, while sessionStorage works well for information associated with a particular browsing session. IndexedDB offers more advanced capabilities for applications that need to manage larger collections of structured data.</p>
+<p>The best approach is to choose storage based on the application's actual requirements rather than using the same solution everywhere.</p>
+<p>By understanding the differences between these APIs, developers can build more efficient browser-based applications and make better decisions about how client-side data should be managed.</p>
 <p>Get the freshest news and resources for developers, designers and digital creators in your inbox each week</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://www.sitepoint.com/your-back-button-is-breaking-accessibility-restoring-focus-when-users-return-to-a-product-grid/?utm_source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.sitepoint.com/choosing-the-right-browser-storage-for-javascript-applications-localstorage-sessionstorage-and-indexeddb/?utm_source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

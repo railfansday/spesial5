@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MPS in PyTorch 2.15</title>
+    <title>Local privilege escalation via AccountsService and shadow-utils</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9902.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,47 +15,71 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>MPS in PyTorch 2.15</h1>
+        <h1>Local privilege escalation via AccountsService and shadow-utils</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-18</p>
         
         <div class="article-body">
-            <img src="https://huggingface.co/blog/assets/mps-pytorch-2-15/thumbnail.png" alt="MPS in PyTorch 2.15" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://huggingface.co/blog/assets/mps-pytorch-2-15/thumbnail.png" alt="MPS in PyTorch 2.15" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            
+            
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>If you run models on your Mac or use MPS as your primary acceleration tool for computing, there's plenty to look forward to in PyTorch 2.15! FP8 arrives on MPS, language-model decoding gets faster paths through linear layers and softmax and new Metal kernels tackle some surprisingly expensive parts of audio, video and training workloads.</p>
-<p>A quick word about who we are: we're the PyTorch team at Hugging Face. We contribute across PyTorch, and one of our focus areas is the MPS backend, where the goal is to make your Mac a first-class place to run and train PyTorch models. At the start of 2026, running even small models on MPS often meant working around unsupported operations, performance cliffs and unexpected memory growth. So we run real models from the Hugging Face Hub across language, image and video, find where MPS falls short and fix it upstream in PyTorch, more and more often by replacing MPSGraph with dedicated Metal kernels. Much of this post is the result of that work, done together with the PyTorch maintainers and community contributors.</p>
-<p>If you run models on a Mac with transformers, diffusers or tools like ComfyUI, here's what 2.15 changes in practice:</p>
-<p>You'll need an Apple silicon Mac with macOS 15 or later and Python 3.11 or later (see the 2.15 compatibility matrix). If your OS is too old or no Metal GPU is available, the MPS availability check now tells you why.</p>
-<p>To try the release candidate in a separate environment:</p>
-<p>FP8 gives you another way to save memory on your Mac. PyTorch 2.15 adds torch.float8_e4m3fn tensors on MPS: one byte per value, half the storage of FP16 or BF16.</p>
-<p>You can multiply these tensors with F.scaled_mm, which supports both tensorwise and rowwise scaling. Here's a small example with one scale per tensor:</p>
-<p>Every LLM has a prefill phase and a decode phase. During decode, each new token goes through the model as a single row, so the big matrix multiplications turn into matrix-vector products. PyTorch 2.15 speeds up both kinds of layers that dominate this step: dense linear layers and mixture-of-experts layers.</p>
-<p>MPS has had GEMV kernels for torch.mm since 2.14, but F.linear still went through MPSGraph. PyTorch 2.15 connects them to F.linear, so the common [1, 1, hidden_size] decoding input uses them directly, with eligible bias additions fused in. Across 96 BF16 layer shapes from real models, that's a 1.23× geometric-mean speedup. The biggest wins land on small projections, such as the gates in MoE models, where the old path left most of the memory bandwidth unused. Large layers and LM heads were already close to bandwidth-bound, so they stay near 1×.</p>
-<p>A mixture-of-experts layer sends different numbers of tokens to each expert. Grouped matmul handles those uneven groups in a single operation, and 2.15 gives MPS a native implementation.</p>
-<p>In 2.14, grouped matmul copied the group offsets to the CPU and looped over the groups. The new Metal kernels read the offsets directly on the GPU, using Metal Performance Primitives where available and a separate Metal path elsewhere. Small groups, the common case during decoding, get their own kernel as well.</p>
-<p>For example, 64 tokens can be split into groups of 16, 32, and 16:</p>
-<p>The decoding kernel shows up directly in token throughput. On an M3 Ultra with torch.compile, MoE models generate about 1.3× more tokens per second:</p>
-<p>Working with complex tensors gets easier. complex64 LU factorization, LU solve and triangular solve now run on MPS, which also unlocks the operations and gradients built on them, such as complex determinants. Here's a small system solved directly on the GPU:</p>
-<p>Small matrices get fast kernels too. For camera geometry and image transformations, batches of FP32 matrices up to 4 × 4 are inverted in a single Metal kernel that combines factorization and solving. Larger problems get attention as well: QR uses blocked updates, and triangular solves turn much of their work into efficient matrix multiplication.</p>
-<p>Gated DeltaNet workloads get a dedicated fast path for batches of 16 × 16, 32 × 32 and 64 × 64 FP32 triangular systems with at least eight right-hand sides.</p>
-<p>SVD is also more robust at numerical extremes. It now correctly handles very small singular values, very large or very small input magnitudes and basis completion with full_matrices=True, which in turn makes pseudoinverse and least-squares results more reliable.</p>
-<p>Audio models, video decoders and training loops have their own expensive operations. This release gives several of them new paths through Metal:</p>
-<p>Token sampling gets faster in 2.15 as well. softmax and log_softmax now run on dedicated Metal kernels, and large vocabularies benefit the most: an FP32 softmax over a [1, 128256] row of logits drops from 57 µs to 7 µs, about 8× faster than the MPSGraph version. The speedup holds across other common vocabulary sizes:</p>
-<p>One of the most striking results in this release comes from the constant-padding change. The VAE decode in Wan-AI/Wan2.2-TI2V-5B-Diffusers makes 8,764 padding calls over a full 28-tile decode. With padding on Metal, peak driver memory drops from about 270 GiB to 8 GiB:</p>
-<p>You can now pick which MPS stream runs your work, directly from Python. torch.mps.Stream and the torch.mps.stream context manager provide the interface, and Tensor.record_stream lets the allocator track a tensor's use on another stream.</p>
-<p>Here's a small example that sends work to a separate stream and synchronizes before reading the result:</p>
-<p>Several more operations now run on MPS: torch.frexp, torch.logspace, torch.take and Tensor.put_, torch.heaviside, torch.special.laguerre_polynomial_l and unsigned-integer comparisons. logspace doesn't yet support integer or boolean outputs with more than one element.</p>
-<p>Attention gets a correctness fix too: the MPS math implementation of scaled dot-product attention now handles batch and head broadcasting correctly.</p>
-<p>Work on 2.16 is already well underway. Some of the changes below have landed on main and are available in the nightlies; others are still in review, so details may change before the release.</p>
-<p>Once a model's decode path no longer contains any MPSGraph ops, the GPU only starts on a token after the CPU has finished encoding all of its kernels. PyTorch 2.16 commits the command buffer every 16 kernels, so the GPU gets to work while the CPU is still encoding the rest. For compiled BF16 decoding at a 2048-token context:</p>
-<p>Scaled dot-product attention is dropping MPSGraph completely: every shape will run on Metal kernels, with dedicated vector kernels for decoding and Metal Performance Primitives for half-precision prefill on newer macOS versions. The shapes that used to fall back to MPSGraph benefit the most. On an M5 Pro, decoding with grouped-query attention (32 query heads, 8 KV heads, head dim 80, 4K context) drops from 465 µs to 65 µs, and a 4K × 4K prefill with head dim 40 goes from 42 ms to 6 ms.</p>
-<p>The move away from MPSGraph continues. Batch norm forward and backward are in progress, while MSE loss (up to 12× faster on small inputs), std_mean and var_mean (up to 4× faster) and bincount have already landed. bincount is the most dramatic: when most values fall into a single bin, counting 4 million integers used to take 6.8 seconds and now takes half a millisecond.</p>
-<p>Bundled shaders will build for Metal 3.1 by default, with Metal 4 versions compiled only for the kernels that need them. That shrinks libtorch_cpu.dylib by about 25%, from 384 MiB to 287 MiB, and lays the groundwork for Metal 4.1 shaders with faster matmuls and native FP8 matrix multiplication.</p>
-<p>PyTorch 2.15 brings FP8 to the Mac, faster LLM decoding for dense and MoE models, more linear algebra on the GPU and a long list of operations moved from MPSGraph to dedicated Metal kernels. Give the release candidate a try!</p>
-<p>A big thank you to Nikita Shulga, Kurt Mohler and Aaron Gokaslan for reviewing much of this work, and to everyone who contributed to MPS in this release.</p>
+                <p>Alejandro Colomar has announced
+a local-privilege escalation (LPE) vulnerability in shadow-utils when
+used with the AccountsService
+D-Bus service.</p>
+<p>I've released publicly shadow-utils versions: 4.20.5, 4.19.5, 4.18.1,
+4.17.5, 4.16.1, 4.15.4, 4.14.9, and 4.13.1.  Upgrade immediately if
+you're using AccountsService (quite likely, these days), and consider
+upgrading soon if you're not.</p>
+<p>The bug that enables this LPE is decades old, so you can assume your
+version of shadow-utils is vulnerable.</p>
+<p>-  Disable AccountsService.
+-  Install it from the upstream tarball (or from git(1), and remove your system programs from the shadow-utils package.
+
+Either of them should work.</p>
+<p>This is 2026, you have to assume any program that has filesystem access can get root.  Maybe in 2027 we can go back to the good old days of setting up accounts on the family mainframe for every one of your friends, but for now, the only secure systems are the ones that are off.</p>
+<p>I just requested a CVE for another unrelated local privilege escalation in accountsservice. Do I win an internet point?
+
+Many distros still ship NetworkManager-vpnc installed by default, which also allows local privilege escalation. Unprivileged users can use a malicious VPN configuration file to run commands as root: no need to use sudo or abuse accountsservice.
+
+So yes, I agree with you.</p>
+<p>Many distros still ship NetworkManager-vpnc installed by default, which also allows local privilege escalation. Unprivileged users can use a malicious VPN configuration file to run commands as root: no need to use sudo or abuse accountsservice.
+
+So yes, I agree with you.</p>
+<p>This is 2026, you have to assume any program that has filesystem access can get root</p>
+<p>Is this true? I'd really like to hear more opinions on this.</p>
+<p>True in what sense? I don't read that as "we've given up, all local users are root now" policy and more "we get local privilege escalation after local privilege escalation vulnerability" pragmatism that says if you seriously have untrusted local users, you should be factoring that into your defense in depth planning. 
+
+Is it true that we've been having more LPE vulnerabilities? I haven't been tracking those numbers, but if that's something you doubt, you're welcome to dig into the numbers and see. Personally, I find it believable.</p>
+<p>Is it true that we've been having more LPE vulnerabilities? I haven't been tracking those numbers, but if that's something you doubt, you're welcome to dig into the numbers and see. Personally, I find it believable.</p>
+<p>Another way to think about this is that I don't believe there has ever been a time where there wasn't at least one LPE in Linux, that just wasn't known about at the time.  An enormous investment in LLM-assisted fuzzing has uncovered a lot of latent quality issues of varying severity in a lot of projects over the last year, which highlights what the real state of software quality is, not just what we believe about our security.</p>
+<p>Personally I wouldn't go quite as far as saying that it's *impossible* to secure a host against untrusted local user access (the LLMs don't seem to have been pointed at SELinux all that much yet, and with enough work that still enables you to lock things down extremely tight), but certainly if you have untrusted local users you really shouldn't be sleeping very well at night.
+
+Possibly the most concerning thing is that many of those LPEs consist of fairly long chains of "small" vulnerabilities that ultimately lead to an exploit - mitigating one part of the chain will generally block that particular exploit, but with increasingly sophisticated tooling it's often just a matter of time for another "small" vulnerability to be found that can fill the gap, or for someone (or their LLM agents) to apply the same chaining logic to a related part of the system. Which means there may not be any real end in sight, at least until we re-architect our systems to be simpler and more robust . . .</p>
+<p>Possibly the most concerning thing is that many of those LPEs consist of fairly long chains of "small" vulnerabilities that ultimately lead to an exploit - mitigating one part of the chain will generally block that particular exploit, but with increasingly sophisticated tooling it's often just a matter of time for another "small" vulnerability to be found that can fill the gap, or for someone (or their LLM agents) to apply the same chaining logic to a related part of the system. Which means there may not be any real end in sight, at least until we re-architect our systems to be simpler and more robust . . .</p>
+<p>All the Dirty* vulnerabilities are LPE, as are many, many others.
+
+If you run a kernel with a typical distribution config and no significant hardening, you can assume that at least one LPE vulnerability affecting you is known to someone at any point in time. If you are lucky, the "someones" are people working on fixing it.</p>
+<p>If you run a kernel with a typical distribution config and no significant hardening, you can assume that at least one LPE vulnerability affecting you is known to someone at any point in time. If you are lucky, the "someones" are people working on fixing it.</p>
+<p>Given the apparent quality of the Linux kernel, it is true most of the time, for most deployed systems. One of the latest variations is https://lore.kernel.org/linux-cve-announce/2026121619-CVE...</p>
+<p>I think, this particular one wouldn't bite us (CONFIG_TLS not set), but, yes, surly several other might well do.</p>
+<p>AccountsService calls usermod -c $gecos ..., and $gecos is user-controlled.  As long as usermod(8) parses the command line correctly, all's good, but usermod(8) was misparsing the command line.</p>
+<p>The real fundamental problem, IMO, is the whole existence of a GECOS field in /etc/passwd.  /etc/passwd is a very important file, and I can't understand how we accept that one of its fields is fully user-controlled.</p>
+<p>In fact, that's the reason we decided to not support UTF-8 in shadow-utils.  We claim that root must use the C locale to read /etc/passwd, or it might be tricked by multi-byte control characters, for example.  A user can write almost arbitrary stuff in the GECOS field, and shadow-utils cannot reasonably control that.</p>
+<p>A solution I've been considering for some time is to move the GECOS field to a separate file /etc/gecos, and keep a dummy x in /etc/passwd, similar to how /etc/shadow was split from /etc/passwd a long time ago.</p>
+<p>After that, everything in /etc/passwd would be controlled by root, so the file would be much safer.</p>
+<p>Then, it would also be interesting to move the gecos-related features to a new program, perhaps gecosmod(1), and deprecate the command line options in the files that modify /etc/passwd, which would prevent issues like this one.</p>
+<p>OTOH, the whole problem here is old tools, running with privileges the user does not have, parsing a file and content they kind of placed too much trust in. So perhaps it would be best to completely break with any such old tooling?</p>
+<p>Hmmm, yeah, moving it out of /etc/ entirely is a good idea.</p>
+<p>/var/gecos/<user>/ sounds good.  That way, each user gets its own file, so we get more isolation.</p>
+<p>Since finger(1) reads the gecos fiel of other users, we need it in a path readable by everyone, so $HOME would be ruled out, I think.</p>
+<p>Maybe /etc/tcb/<user>/gecos? Like the way TCB split shadow?</p>
+<p>Copyright © 2026, Eklektix, Inc.
+            
+            Comments and public postings are copyrighted by their creators.
+            Linux  is a registered trademark of Linus Torvalds</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://huggingface.co/blog/mps-pytorch-2-15" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://lwn.net/Articles/1114185/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

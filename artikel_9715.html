@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Your Database Client Is Slow Because of Round Trips, Not the Server</title>
+    <title>Building Effectively-Once Data Pipelines With Kafka, Flink, and PostgreSQL</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9715.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,59 +15,54 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Your Database Client Is Slow Because of Round Trips, Not the Server</h1>
+        <h1>Building Effectively-Once Data Pipelines With Kafka, Flink, and PostgreSQL</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-18</p>
         
         <div class="article-body">
-            <img src="https://hackernoon.imgix.net/images/nLBjbmEzqsRcnIfAFW3exh6idX82-7283bat.png" alt="Your Database Client Is Slow Because of Round Trips, Not the Server" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://hackernoon.imgix.net/images/atp3CpewbyYApOAsn8AwYyUriE53-zh83bdr.jpeg" alt="Building Effectively-Once Data Pipelines With Kafka, Flink, and PostgreSQL" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://hackernoon.imgix.net/images/nLBjbmEzqsRcnIfAFW3exh6idX82-7283bat.png" alt="Your Database Client Is Slow Because of Round Trips, Not the Server" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://hackernoon.imgix.net/images/atp3CpewbyYApOAsn8AwYyUriE53-zh83bdr.jpeg" alt="Building Effectively-Once Data Pipelines With Kafka, Flink, and PostgreSQL" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Ruby/Rust developer, Docker Captain, JetRockets CTO and co-founder. Maker of Tabletist: igor.works/tabletist</p>
-<p>Ruby/Rust developer, Docker Captain, JetRockets CTO and co-founder. Maker of Tabletist: igor.works/tabletist</p>
-<p>Ruby/Rust developer, Docker Captain, JetRockets CTO and co-founder. Maker of Tabletist: igor.works/tabletist</p>
-<p>Disclosure: I make Tabletist, the open-source database client this story is about. It is MIT-licensed.</p>
-<p>When the database is far away, most of the time a database client spends isn't the database working. It's the network, carrying a question there and an answer back. Each time the client sends something and then waits for the answer is a round trip. Through a link that adds 100 ms each way, every round trip costs 200 ms before the server has done anything at all.</p>
-<p>Tabletist is a native database client written in Rust with egui. It connects to PostgreSQL, MySQL, MariaDB, SQLite, BigQuery (read-only), and folders of data files through DuckDB. Over its last two releases, I counted its round trips and cut them. Opening a table used to take 20 round trips on PostgreSQL and 20 on MySQL. Now, for a table the sidebar has listed, it takes one. Exporting 200,000 rows to CSV through a 200 ms round trip went from 10.6 seconds to 1.8.</p>
-<p>This story is how: how to count round trips in tests, the places they hid, how to send steps together without making the client unsafe, and what it cost. The code is Rust, but the lessons apply to any program that talks to a database over a network.</p>
-<p>Timings through a slow network are noisy, and they don't tell you where the time went. So the test suite got two tools.</p>
-<p>The first is a proxy in front of the test server that adds 100 ms in each direction. Every timing in this story was measured through it.</p>
-<p>The second is a proxy that counts. It holds the server's answers back for 20 ms, so that whatever the client sends together arrives together. It then counts each time the client sends while it's waiting on no answer. A test checks the counter itself: a prepared query counts 2, two queries one after the other count 2, and the same two sent together count 1.</p>
-<p>With that in place, every path the user takes often got a test that asserts its count, with names like a_page_asks_the_server_once and opening_a_table_asks_the_server_once. A change that adds a round trip now fails a test.</p>
-<p>The first trips to go were ones I didn't know I was paying for. In tokio-postgres, client.query(sql, params) prepares the statement first, so the server can tell the client the parameters' types, and only then runs it. That's two round trips. client.query_typed takes each parameter together with its type, so there is nothing to ask first: one round trip.</p>
-<p>Tabletist's catalog queries (the sidebar's listings, a table's columns and indexes) all switched to query_typed, and each of them got one round trip faster.</p>
-<p>A table's structure in Tabletist comes from five catalog queries: its comment, its columns, its indexes, its foreign keys, and the keys in other tables that point at it. Each query used to look the table up by its oid, so they all waited for the query that found the oid, and then ran one after another.</p>
-<p>Now, each query finds the table itself, through a subquery on the schema and the name. None of them waits for any other, so all five go out together. The primary key needed a query of its own too, until it turned out the primary index's row already carries the key's columns in key order.</p>
-<p>The structure went from 14 round trips to 7, then to 1.</p>
-<p>Every read in Tabletist runs in a read-only transaction: BEGIN READ ONLY, a prepare, the statement, ROLLBACK. Read-only is enforced by the server, not by the client guessing from statement names. Done one step at a time, that's four waits for one page of rows.</p>
-<p>tokio-postgres sends a request as soon as its future is first polled. So futures that are joined go out in one flight, and the server takes them in order:</p>
-<p>That's the easy half. The hard half is that once you stop waiting, step 3 is sent before you know whether step 1 worked. A cancel can land on the BEGIN and leave no transaction at all. A message of several statements sent after that would run in a transaction PostgreSQL opens for that message, one that isn't read-only and commits.</p>
-<p>So the run starts with one more statement, SAVEPOINT tabletist_read. A savepoint fails outside a transaction block, and it fails in a transaction that has already failed. Either way, nothing after it runs. The rule I took from this: when you send steps without waiting, put a step first that fails whenever an earlier one did.</p>
-<p>The ROLLBACK goes in the same flight, so even a read that fails ends without another trip. A next page of a table went from 3 round trips to 1, and through the 200 ms link from 0.606 s to 0.203 s. A read-only SELECT in the SQL editor went from 3 round trips to 1, and from 0.61 s to 0.20 s.</p>
-<p>MySQL's binary protocol prepares each statement, and Tabletist used to send a table's catalog questions as eight prepared statements. MySQL can also take several statements in one text query (CLIENT_MULTI_STATEMENTS, on by default). It answers them in order and stops at the first statement that fails. That's one round trip, with two problems.</p>
-<p>A text query can't bind parameters. The schema and table names have to be written into the SQL. Tabletist writes each one as its UTF-8 bytes in hex, after a character set introducer:</p>
-<p>A table named it's "odd" becomes _utf8mb4 X'69742773...'. Hex holds no quote and no backslash, so no name and no sql_mode can change where the value ends. The test table for this is named it's "odd" `tick` \ é✓ on purpose.</p>
-<p>The server stops at the first failure, so order matters. The question for CHECK constraints goes last, because MySQL before 8.0.16 has no list of checks and refuses it. By then every other question has answered, and the structure comes back without checks, as it did before. A page's message starts with START TRANSACTION READ ONLY, and the catalog questions it needs come after it, so they run only inside the read-only transaction.</p>
-<p>One thing stayed a prepared statement: the page's SELECT. It carries the user's own WHERE clause, and only a prepared statement is held to a single statement. A WHERE of 1; COMMIT; ... is still refused before anything runs.</p>
-<p>Opening a MySQL table on a fresh session went from 20 round trips to 5. Through the 200 ms link, that was 4,060 ms before and 1,016 ms after on MySQL 8.4.</p>
-<p>The last trips weren't slow steps. They were steps that waited for the user. To build a page, Tabletist needs the table's key and which columns hold bytes. Opening a table reads those first, then the page.</p>
-<p>Now the sidebar's listing of tables reads the shape of every table it lists, in the listing's own round trip, and the session remembers them. Opening a table sends its structure and its first page together. So the first open of a listed table is one round trip: 206 ms through the 200 ms link on PostgreSQL, against 411 ms without the listing's shapes.</p>
-<p>A shape read ahead can go stale: someone may change the key after the listing. So a page reads the shape again in its own flight, just before the rows. If the fresh shape would have built a different statement, the page is read again. A schema change can't produce wrong rows. It costs one more round trip, that time only.</p>
-<p>Connecting got the same treatment: the schemas and the default schema's tables now come in one round trip. From Connect to seeing the tables took 1.62 s on PostgreSQL without TLS and now takes 1.22 s. On MySQL 8.4, it went from 1.72 s to 0.91 s.</p>
-<p>Exports had a different problem. On PostgreSQL, an export paged through a cursor and waited on the server once for every 5,000 rows. On MySQL, it waited about seven times per table.</p>
-<p>Now a PostgreSQL export sends its whole run in two flights and streams the rows as they arrive, with backpressure from the driver's own channel. A table export takes 3 round trips and a SQL result 2, however many rows they write. On MySQL and MariaDB, both take 2.</p>
-<p>Then the SSH tunnel turned out to be the limit. An SSH channel has a window: how much the server may send before the client grants more. russh's default is 2 MiB, and half of it is granted each round trip again. At 200 ms, that holds the tunnel to about 5 MB/s, however fast the link is. Tabletist now asks for a 32 MiB window, which lets the same tunnel carry about 80 MB/s.</p>
-<p>Through the 200 ms link, with connecting included:</p>
-<p>PostgreSQL 17, 200,000 rows × 10 columns to CSV</p>
-<p>PostgreSQL 17, a 64 MB result through SSH</p>
-<p>MySQL 8.4, 200,000 rows × 10 columns to CSV</p>
-<p>Connecting alone takes 1.01 s of the PostgreSQL CSV export's 1.76 s.</p>
-<p>Tabletist is MIT-licensed and runs natively on macOS, Windows, and Linux. The code for everything above is on GitHub, and the site has the guide.</p>
-<p>Disclosure: I make Tabletist, the open-source database client this story is about.</p>
-<p>Optimizing Docker Images is More Than Just a One and Done Thing</p>
-<p>Ruby/Rust developer, Docker Captain, JetRockets CTO and co-founder. Maker of Tabletist: igor.works/tabletist</p>
+                <p>Principal Software Engineer, specializing in petabyte-scale data platforms, ML, and entity resolution systems.</p>
+<p>Principal Software Engineer, specializing in petabyte-scale data platforms, ML, and entity resolution systems.</p>
+<p>Principal Software Engineer, specializing in petabyte-scale data platforms, ML, and entity resolution systems.</p>
+<p>Every streaming team eventually gets the same question from a stakeholder: "Is this pipeline exactly-once?" The honest answer is usually "parts of it." Kafka can give you exactly-once between topics. Flink can give you exactly-once over its own state. But the moment you write to a database that doesn't participate in Flink's checkpoint, you're back to at-least-once, and every failure becomes a potential duplicate or a stale overwrite.</p>
+<p>For entity data, the problem is sharper than for metrics. If you double-count a click, a dashboard is off by one. If you apply a company record update twice, or apply yesterday's update after today's, a customer sees the wrong headquarters, the wrong employee count, or a merged record that should have stayed split. Entity pipelines don't need every event processed exactly once; they need every entity to end up in exactly the right state.</p>
+<p>This tutorial builds a pipeline that does that. You'll get:</p>
+<p>The result is what I call effectively-once: the sink may receive a write more than once, but the stored state is identical to what a true exactly-once system would produce. In the entity platforms I've built for B2B data, this pattern has been more reliable, and far cheaper to operate, than two-phase-commit sinks.</p>
+<p>Before writing code, it helps to separate the three places where duplicates can enter.</p>
+<p>Flink stores Kafka offsets in its checkpoint and rewinds on recovery</p>
+<p>Checkpoint barriers snapshot state consistently</p>
+<p>Writes between the last checkpoint and a failure are replayed</p>
+<p>The third row is the one that matters. After a failure, Flink restores state from the last checkpoint and replays Kafka from the checkpointed offsets. Any database writes that happened after that checkpoint are issued again. You have two options: make the sink transactional (the JDBC connector's XA-based buildExactlyOnce, which holds database transactions open across checkpoints) or make the writes idempotent so replaying them is a no-op. This tutorial takes the second route.</p>
+<p>Several upstream systems emit updates for company entities: a web crawler, a third-party vendor feed, and a human research team. Each update carries the entity ID, the source, a timestamp, and the full set of attributes that source currently believes. The sink table should always reflect the most recent update per entity, even when:</p>
+<p>version is the key design decision. It must increase monotonically per entity across all sources. Here I use the source's update timestamp in milliseconds. If your sources can't guarantee comparable clocks, use a per-entity sequence from the system of record, or a composite of (timestamp, source_priority). What you can't do is let the Flink job invent the version from wall-clock time at processing, because a replay would then produce different versions for the same events.</p>
+<p>version is what makes the write idempotent. The upsert will only apply when the incoming version is newer than the stored one:</p>
+<p>Three properties fall out of that WHERE clause:</p>
+<p>The same pattern works in DynamoDB with a ConditionExpression and in Elasticsearch with version_type=external. MySQL can do it with ON DUPLICATE KEY UPDATE and IF(), with one trap: MySQL assigns columns left to right, so every column's IF() must run before version is overwritten. Assign version last, and use a row alias instead of the deprecated VALUES(). The database just needs a conditional write.</p>
+<p>Partition the topic by entity_id so that all updates for one entity land on one partition and stay in order relative to each other:</p>
+<p>On the producer side, enable idempotence so that retries from the upstream service don't create duplicates at the Kafka layer either:</p>
+<p>Producers must use entity_id as the record key. This is the only ordering guarantee we rely on, and it's the one Kafka actually provides.</p>
+<p>This is where Flink's exactly-once state does its work. We keep the highest version seen per entity in keyed state. Anything at or below it is dropped before it ever reaches the database.</p>
+<p>Two things to notice. First, this state is part of Flink's checkpoint, so after recovery it rewinds to exactly the version that was known at the checkpoint. Replayed events then flow through again, and the ones that were already written reach the sink a second time. That's expected, and it's why the sink is conditional. Second, the TTL means state size is bounded by the number of active entities, not all entities ever seen. Each entry is small: a short string key, an 8-byte version, and an 8-byte TTL timestamp, roughly 40–60 bytes in RocksDB once you count overhead. Keeping every entity in a 100-million-entity universe would cost about 4–6 GB. With the 30-day TTL and, say, 3 million entities active per month, it's closer to 150 MB, which keeps checkpoints and recovery fast.</p>
+<p>This is the Sink V2 JdbcSink from org.apache.flink.connector.jdbc.core.datastream.sink. The older JdbcSink.sink(...) with addSink is deprecated in Flink 1.20 and gone in Flink 2.0, so start new jobs on the builder. buildAtLeastOnce gives you the at-least-once sink. It batches writes and flushes on size, interval, or checkpoint. If a batch partially fails and is retried, the rows that already landed are rejected by the version predicate on the second attempt. That's the whole trick: the sink is allowed to be sloppy because the SQL isn't.</p>
+<p>keyBy(entityId) guarantees that all updates for an entity are processed by one parallel instance, in Kafka partition order, which keeps the DedupeByVersion state consistent. Parallelism can be anything up to the partition count.</p>
+<p>Say checkpoint 41 completes at offset 10,000 on partition 3. The job then processes offsets 10,001–10,250, and the sink flushes 180 of those rows to Postgres. Then the TaskManager dies.</p>
+<p>Final state in the table: identical to a run with no failure. No row was applied twice, and no newer row was overwritten by an older replay.</p>
+<p>How much gets replayed is bounded by the checkpoint interval plus restart time. With 30-second checkpoints and a topic carrying, say, 10,000 updates per second, a crash replays about 300,000 events at most, plus whatever arrived during the restart. Most of those reach Postgres as conditional writes that match nothing, which is cheap. Shorter intervals shrink the replay at the cost of more checkpoint I/O; with state in the low hundreds of megabytes, 30 seconds is conservative.</p>
+<p>Now the out-of-order case. The vendor feed sends version …600123 for an entity; the crawler sends …590000 for the same entity a second later (its clock lagged). Flink's state has …600123, so the crawler update is dropped. Even if it somehow slipped past (say, after a state TTL expiry), the database predicate would reject it. Two independent guards, both based on the same version.</p>
+<p>Run the job, start a producer that emits a known workload (for instance, 1 million updates across 100,000 entities with a reproducible seed), and kill the TaskManager a few times mid-run:</p>
+<p>Have the load generator also record the highest version it emitted for each entity. That's the ground truth:</p>
+<p>For a stronger check, keep a shadow copy computed offline from the full Kafka topic (a batch job that groups by entity_id and takes the max version) and diff it against the live table. If they match after repeated kills, you have effectively-once semantics.</p>
+<p>The versioned-upsert pattern depends on two things: each entity has a single row (or a small, fixed set of rows), and you can define a monotonic version. If either breaks, look at the same builder's buildExactlyOnce(...), which uses XA transactions coordinated with Flink checkpoints. Cases where that's justified:</p>
+<p>The cost is real: XA holds a database transaction open for the whole checkpoint interval, which ties up locks and connections, caps throughput, and needs a database and driver that support XA properly. For entity state, I've never found that trade worth making. A primary key and a version column do the job with a fraction of the complexity.</p>
+<p>Per-attribute versions. If different sources own different attributes (the vendor owns revenue, the crawler owns the website), store attributes as JSONB with a version per attribute and merge them in the upsert. The predicate becomes per-field: apply employee_count only if its version is newer. The Flink state becomes a MapState<String, Long> of attribute → version.</p>
+<p>Tombstones. Deletes are just updates with a deleted = true flag and a new version. The sink upserts the flag; a periodic job hard-deletes rows older than your retention window. This keeps deletes idempotent too.</p>
+<p>Change data capture downstream. Because the table only changes when a version actually advances, a CDC stream off this table (Debezium, for example) emits one event per real change rather than one per replay. That makes the sink table a clean source of truth for everything downstream.</p>
+<p>Graph Clustering for Entity Resolution: Why Union-Find Breaks at Web Scale</p>
+<p>Principal Software Engineer, specializing in petabyte-scale data platforms, ML, and entity resolution systems.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://hackernoon.com/your-database-client-is-slow-because-of-round-trips-not-the-server?source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://hackernoon.com/building-effectively-once-data-pipelines-with-kafka-flink-and-postgresql?source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

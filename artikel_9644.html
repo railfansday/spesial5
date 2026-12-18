@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Building Effectively-Once Data Pipelines With Kafka, Flink, and PostgreSQL</title>
+    <title>Infinomni</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9644.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,54 +15,24 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Building Effectively-Once Data Pipelines With Kafka, Flink, and PostgreSQL</h1>
+        <h1>Infinomni</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-18</p>
         
         <div class="article-body">
-            <img src="https://hackernoon.imgix.net/images/atp3CpewbyYApOAsn8AwYyUriE53-zh83bdr.jpeg" alt="Building Effectively-Once Data Pipelines With Kafka, Flink, and PostgreSQL" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://hackernoon.imgix.net/images/atp3CpewbyYApOAsn8AwYyUriE53-zh83bdr.jpeg" alt="Building Effectively-Once Data Pipelines With Kafka, Flink, and PostgreSQL" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            
+            
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Principal Software Engineer, specializing in petabyte-scale data platforms, ML, and entity resolution systems.</p>
-<p>Principal Software Engineer, specializing in petabyte-scale data platforms, ML, and entity resolution systems.</p>
-<p>Principal Software Engineer, specializing in petabyte-scale data platforms, ML, and entity resolution systems.</p>
-<p>Every streaming team eventually gets the same question from a stakeholder: "Is this pipeline exactly-once?" The honest answer is usually "parts of it." Kafka can give you exactly-once between topics. Flink can give you exactly-once over its own state. But the moment you write to a database that doesn't participate in Flink's checkpoint, you're back to at-least-once, and every failure becomes a potential duplicate or a stale overwrite.</p>
-<p>For entity data, the problem is sharper than for metrics. If you double-count a click, a dashboard is off by one. If you apply a company record update twice, or apply yesterday's update after today's, a customer sees the wrong headquarters, the wrong employee count, or a merged record that should have stayed split. Entity pipelines don't need every event processed exactly once; they need every entity to end up in exactly the right state.</p>
-<p>This tutorial builds a pipeline that does that. You'll get:</p>
-<p>The result is what I call effectively-once: the sink may receive a write more than once, but the stored state is identical to what a true exactly-once system would produce. In the entity platforms I've built for B2B data, this pattern has been more reliable, and far cheaper to operate, than two-phase-commit sinks.</p>
-<p>Before writing code, it helps to separate the three places where duplicates can enter.</p>
-<p>Flink stores Kafka offsets in its checkpoint and rewinds on recovery</p>
-<p>Checkpoint barriers snapshot state consistently</p>
-<p>Writes between the last checkpoint and a failure are replayed</p>
-<p>The third row is the one that matters. After a failure, Flink restores state from the last checkpoint and replays Kafka from the checkpointed offsets. Any database writes that happened after that checkpoint are issued again. You have two options: make the sink transactional (the JDBC connector's XA-based buildExactlyOnce, which holds database transactions open across checkpoints) or make the writes idempotent so replaying them is a no-op. This tutorial takes the second route.</p>
-<p>Several upstream systems emit updates for company entities: a web crawler, a third-party vendor feed, and a human research team. Each update carries the entity ID, the source, a timestamp, and the full set of attributes that source currently believes. The sink table should always reflect the most recent update per entity, even when:</p>
-<p>version is the key design decision. It must increase monotonically per entity across all sources. Here I use the source's update timestamp in milliseconds. If your sources can't guarantee comparable clocks, use a per-entity sequence from the system of record, or a composite of (timestamp, source_priority). What you can't do is let the Flink job invent the version from wall-clock time at processing, because a replay would then produce different versions for the same events.</p>
-<p>version is what makes the write idempotent. The upsert will only apply when the incoming version is newer than the stored one:</p>
-<p>Three properties fall out of that WHERE clause:</p>
-<p>The same pattern works in DynamoDB with a ConditionExpression and in Elasticsearch with version_type=external. MySQL can do it with ON DUPLICATE KEY UPDATE and IF(), with one trap: MySQL assigns columns left to right, so every column's IF() must run before version is overwritten. Assign version last, and use a row alias instead of the deprecated VALUES(). The database just needs a conditional write.</p>
-<p>Partition the topic by entity_id so that all updates for one entity land on one partition and stay in order relative to each other:</p>
-<p>On the producer side, enable idempotence so that retries from the upstream service don't create duplicates at the Kafka layer either:</p>
-<p>Producers must use entity_id as the record key. This is the only ordering guarantee we rely on, and it's the one Kafka actually provides.</p>
-<p>This is where Flink's exactly-once state does its work. We keep the highest version seen per entity in keyed state. Anything at or below it is dropped before it ever reaches the database.</p>
-<p>Two things to notice. First, this state is part of Flink's checkpoint, so after recovery it rewinds to exactly the version that was known at the checkpoint. Replayed events then flow through again, and the ones that were already written reach the sink a second time. That's expected, and it's why the sink is conditional. Second, the TTL means state size is bounded by the number of active entities, not all entities ever seen. Each entry is small: a short string key, an 8-byte version, and an 8-byte TTL timestamp, roughly 40–60 bytes in RocksDB once you count overhead. Keeping every entity in a 100-million-entity universe would cost about 4–6 GB. With the 30-day TTL and, say, 3 million entities active per month, it's closer to 150 MB, which keeps checkpoints and recovery fast.</p>
-<p>This is the Sink V2 JdbcSink from org.apache.flink.connector.jdbc.core.datastream.sink. The older JdbcSink.sink(...) with addSink is deprecated in Flink 1.20 and gone in Flink 2.0, so start new jobs on the builder. buildAtLeastOnce gives you the at-least-once sink. It batches writes and flushes on size, interval, or checkpoint. If a batch partially fails and is retried, the rows that already landed are rejected by the version predicate on the second attempt. That's the whole trick: the sink is allowed to be sloppy because the SQL isn't.</p>
-<p>keyBy(entityId) guarantees that all updates for an entity are processed by one parallel instance, in Kafka partition order, which keeps the DedupeByVersion state consistent. Parallelism can be anything up to the partition count.</p>
-<p>Say checkpoint 41 completes at offset 10,000 on partition 3. The job then processes offsets 10,001–10,250, and the sink flushes 180 of those rows to Postgres. Then the TaskManager dies.</p>
-<p>Final state in the table: identical to a run with no failure. No row was applied twice, and no newer row was overwritten by an older replay.</p>
-<p>How much gets replayed is bounded by the checkpoint interval plus restart time. With 30-second checkpoints and a topic carrying, say, 10,000 updates per second, a crash replays about 300,000 events at most, plus whatever arrived during the restart. Most of those reach Postgres as conditional writes that match nothing, which is cheap. Shorter intervals shrink the replay at the cost of more checkpoint I/O; with state in the low hundreds of megabytes, 30 seconds is conservative.</p>
-<p>Now the out-of-order case. The vendor feed sends version …600123 for an entity; the crawler sends …590000 for the same entity a second later (its clock lagged). Flink's state has …600123, so the crawler update is dropped. Even if it somehow slipped past (say, after a state TTL expiry), the database predicate would reject it. Two independent guards, both based on the same version.</p>
-<p>Run the job, start a producer that emits a known workload (for instance, 1 million updates across 100,000 entities with a reproducible seed), and kill the TaskManager a few times mid-run:</p>
-<p>Have the load generator also record the highest version it emitted for each entity. That's the ground truth:</p>
-<p>For a stronger check, keep a shadow copy computed offline from the full Kafka topic (a batch job that groups by entity_id and takes the max version) and diff it against the live table. If they match after repeated kills, you have effectively-once semantics.</p>
-<p>The versioned-upsert pattern depends on two things: each entity has a single row (or a small, fixed set of rows), and you can define a monotonic version. If either breaks, look at the same builder's buildExactlyOnce(...), which uses XA transactions coordinated with Flink checkpoints. Cases where that's justified:</p>
-<p>The cost is real: XA holds a database transaction open for the whole checkpoint interval, which ties up locks and connections, caps throughput, and needs a database and driver that support XA properly. For entity state, I've never found that trade worth making. A primary key and a version column do the job with a fraction of the complexity.</p>
-<p>Per-attribute versions. If different sources own different attributes (the vendor owns revenue, the crawler owns the website), store attributes as JSONB with a version per attribute and merge them in the upsert. The predicate becomes per-field: apply employee_count only if its version is newer. The Flink state becomes a MapState<String, Long> of attribute → version.</p>
-<p>Tombstones. Deletes are just updates with a deleted = true flag and a new version. The sink upserts the flag; a periodic job hard-deletes rows older than your retention window. This keeps deletes idempotent too.</p>
-<p>Change data capture downstream. Because the table only changes when a version actually advances, a CDC stream off this table (Debezium, for example) emits one event per real change rather than one per replay. That makes the sink table a clean source of truth for everything downstream.</p>
-<p>Graph Clustering for Entity Resolution: Why Union-Find Breaks at Web Scale</p>
-<p>Principal Software Engineer, specializing in petabyte-scale data platforms, ML, and entity resolution systems.</p>
+                <p><p>
+            Easily create, edit, and generate 3D simulation environments
+          </p>
+          <p>
+            <a href="https://www.producthunt.com/products/infinomni?utm_campaign=producthunt-atom-posts-feed&amp;utm_medium=rss-feed&amp;utm_source=producthunt-atom-posts-feed">Discussion</a>
+            |
+            <a href="https://www.producthunt.com/r/p/1366175?app_id=339">Link</a>
+          </p></p>
                 <p style="margin-top: 25px;">
-                    <a href="https://hackernoon.com/building-effectively-once-data-pipelines-with-kafka-flink-and-postgresql?source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.producthunt.com/products/infinomni" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
