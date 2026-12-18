@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Announcing Docker VMM GA</title>
+    <title>Clarifying random() Cache</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_10069.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,52 +15,71 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Announcing Docker VMM GA</h1>
+        <h1>Clarifying random() Cache</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-18</p>
         
         <div class="article-body">
-            <img src="https://www.docker.com/app/uploads/brand/social/docker-og-default.png" alt="Announcing Docker VMM GA" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://css-tricks.com/wp-content/uploads/2026/11/dice-cube.webp" alt="Clarifying random() Cache" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://www.docker.com/app/uploads/brand/social/docker-og-default.png" alt="Announcing Docker VMM GA" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://css-tricks.com/wp-content/uploads/2026/11/dice-cube.webp" alt="Clarifying random() Cache" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Today we are announcing general availability (GA) of Docker VMM: our new virtualization layer under Docker Desktop, optimized for container workloads. Common real-world tasks are about twice as fast, and memory is automatically reclaimed when your containers finish. Available on macOS, Windows (x86), and Linux with Docker Desktop v4.101.</p>
-<p>Docker VMM has been in beta for several months while we hardened it and iterated on performance. We will gradually transition to it as the default for new installs. If you already use Docker Desktop, nothing changes: you stay on your current backend, but you can switch if you want. The other backend solutions are still supported, so new installs can select the option that is best for you.</p>
-<p>Docker Desktop makes it easy to run Linux containers on Mac and Windows. To support this, it creates and manages a Linux VM for you and handles the complex integration of host networking and file sharing, so containers run fast and stay isolated from your machine. The virtual machine monitor (VMM) creates that VM using the native host OS virtualization tools.</p>
-<p>Docker Desktop has previously relied on third-party VMM technologies. Now it runs on Docker VMM, built by us from the ground up. That means we own the full stack, can tune every part of the engine for container workloads, and keep improving it on our own schedule. That gives you:</p>
-<p>Docker Desktop usually runs in the background while you work, so memory held by its VM is memory your browser, IDE, and other tools can’t use.</p>
-<p>Until now, how much memory the VM held depended on the backend. Some reserve a fixed amount up front and hold all of it, whether your containers use it or not. Others start small and grow as your containers need more, but keep that memory after the work is done.</p>
-<p>With Docker VMM, your containers are still allocated more memory when they need it. However, now when those containers finish, that memory is returned to your machine, so Docker Desktop holds only what your containers are using, and the rest is free for everything else you run.</p>
-<p>On Windows, Docker Desktop’s Hyper-V backend reserves the VM’s full memory allocation up front and holds it the whole time. The WSL 2 backend already reclaims memory. Docker VMM gives you WSL 2’s memory behavior with Hyper-V’s isolation, in a standalone VM that Docker creates and manages.</p>
-<p>Figure 1: Memory Docker Desktop holds on the host while a job fills and frees the VM’s memory. What each check runs is in Benchmark details</p>
-<p>So you can run memory-heavy work, such as a large image build, a test suite with its databases, or a local Kubernetes cluster, and give it the memory it needs. When the job finishes, that memory is reclaimed by your machine.</p>
-<p>Bind mounts share your project folder from the host into a container. They’re how a Compose service (volumes: - .:/app) or a dev container sees your code, so anything that runs in the container goes through them: the service reading your source, and the installs, builds, and test runs you start there. In a dev container, that’s nearly everything, because your terminal, editor tooling, and tests all run inside it. With Docker VMM, everyday work in a large repository finishes faster. Using the PostHog repository, a large open-source monorepo, as the example project:</p>
-<p>On Windows, these checks keep the project on the Windows drive. For WSL 2, Docker recommends keeping code inside the WSL file system, which is faster on the backend, so the WSL 2 comparison reflects the Windows-drive setup.</p>
-<p>Underneath, three kinds of file access got faster, and each maps to work you do in a Compose stack or dev container:</p>
-<p>Figure 2: Time to complete each check through a bind mount, median of repeated runs. On Windows, the project folder is on the Windows drive. Search and worktree use a fresh PostHog checkout. What each check runs is in Benchmark Details.</p>
-<p>Not everything goes through your project folder. Each container also has its own file system, a writable layer stored on the VM’s disk for state that’s only needed by processes inside the container: database files, caches, logs, temp files, and the layers of the images you build. That disk is faster with Docker VMM, which impacts the following types of workloads:</p>
-<p>Throwaway test databases. Integration tests often need a real database. Testcontainers and Compose test stacks start a fresh Postgres, MySQL, Redis, or MongoDB for each run, so the data lives inside the container. Every test that inserts rows, runs a query, or resets state reads and writes to disk, so a faster disk means a faster test suite. Dev services that keep their data and logs inside the container, such as Elasticsearch, OpenSearch, or Kafka, work the same way.</p>
-<p>Image builds. Every build step writes to the same disk. COPY brings your source tree into a layer, and RUN npm install, pip install, or apt-get unpacks thousands of files into the next one.</p>
-<p>Figure 3: Time to complete each check on the container’s own file system, median of repeated runs. What each check runs is in Benchmark details</p>
-<p>The figures in this post come from a MacBook Pro with M5 Max and a Dell XPS 15 with an Intel Core i9-13900H, with the VM given 18 CPUs and 16 GiB of memory, and each is the median of repeated runs. We ran the same suite across multiple iterations in differing order to get a fair benchmark. Benchmark details at the end of this post lists what each check runs and the measured times.</p>
-<p>You can check the comparison on your own machine; we’ve written a reproduction guide: step-by-step instructions for running representative checks yourself, including searching and checking out a large repository through a shared folder.</p>
-<p>Bind-mount checks use a project folder on the host’s disk, shared into the VM: the Mac’s internal drive, and the Windows drive (C:) for Docker VMM, WSL 2, and Hyper-V. That’s the one layout every Docker Desktop backend supports, so it compares them like for like.</p>
-<p>On Windows it’s also how most Docker Desktop users work: they run Docker from Windows, not from inside a WSL distro. WSL 2 can also keep code inside a WSL distro’s own Linux file system. It’s much faster that way, and Microsoft and Docker both recommend it for WSL 2. No other backend has that layout, so we didn’t benchmark it. If you already work inside WSL, with your editor running there, WSL 2 remains a good choice.</p>
-<p>With GA, Docker VMM will be the default for new Docker Desktop installs. You can switch to it yourself at any time, and switch back the same way: open Docker Desktop, go to Settings > General > Virtual Machine Options, and choose Docker VMM.</p>
-<p>If your organization manages Docker Desktop with Settings Management, you can specify your VMM there.</p>
-<p>We will continue working on real-world container performance and sharing updates as we go. Apple’s Virtualization framework, WSL 2, Hyper-V, and QEMU on Linux continue to be supported.</p>
-<p>Our aim is to build on top of this with new capabilities including governance over the VM boundary and visibility of the process activity in the VM.</p>
-<p>Update to Docker Desktop 4.101 to get started.</p>
-<p>Noticing a difference? Have ideas for where you’d want us to go next? We’re collecting feedback through in-product responses, our community Slack, and support channels.</p>
-<p>Each check ran inside a container against Docker VMM and the platform’s existing backend, on the same machine with the same VM allocation. Figures are the median of repeated runs. Lower is better, except for operations per second.</p>
-<p>Mac: MacBook Pro with M5 Max, VM given 18 CPUs and 16 GiB. Apple Virtualization framework compared with Docker VMM.</p>
-<p>Windows: Dell XPS 15, Intel Core i9-13900H, VM given 18 CPUs and 16 GiB. WSL 2 and Hyper-V compared with Docker VMM.</p>
-<p>On Windows, the project folder sits on the Windows drive, where Windows editors and tools see it, and is shared into the VM. For WSL 2, Docker recommends keeping code inside the WSL file system, which is faster on that backend.</p>
-<p>Docker launches a new brand built on trust. Learn why Docker is evolving for AI agents, what stays the same, and how to run agents securely with Docker.</p>
-<p>Among the many reasons I was personally so excited to join Docker was it was clear to me that the company is determined to find and hire the best. Everywhere you look at Docker, you find innovative, fast-moving teams who know the developer space like the backs of their hands. They know what keeps developers up at night, often because it’s the same thing that keeps them up at night, too. Docker was built on developers and will continue to invest in developers and their agents.</p>
-<p>Run Aider in Docker Sandboxes with a credentials kit that keeps your API key on the host, and use clone mode so agent-written Git hooks never reach your repo.</p>
-<p>Run Claude Code in Zed inside Docker Sandboxes. Connect the sandbox over ACP so the agent builds and runs containers in a microVM, away from your host Docker.</p>
+                <p>This is something that came up in the CSS-Tricks member community the other day when discussing Mat Marquis’ epic random() article, which is the most thorough read about the function as a whole that I’ve seen.</p>
+<p>There’s one part in Mat’s piece that got us talking that I think is worth highlighting. I thought I’d take a stab at it. Well, the best I can. Cache is a loaded dev term and we have to put on a different mental hat to unpack what it means in the context of randomly-returned values in CSS, as opposed to say, serving a cached stylesheet.</p>
+<p>The spec is still very much in draft mode as I write this, so things may perhaps change. And things quickly get messy, so I find it’s often helpful to sum things up right at the git-go:</p>
+<p>At its simplest, caching random() values is less about the values we get when refreshing a page than it is about how those values are shared between elements and between calls.</p>
+<p>I’m finding it helpful to think about it in terms of rolling dice 🎲.</p>
+<p>CSS random() rolls a die and returns whatever it lands on. Say we’re working with .card elements that have a random width and height:</p>
+<p>It gets more basic than that because the auto keyword abstracts the element-scoped and property-index-scoped keywords. We’ll get into keywords later.</p>
+<p>…which becomes even more basic because auto is the default:</p>
+<p>It’s like we’re getting two rolls: one random value for the .card‘s height and another random value for the .card‘s width.</p>
+<p>And those two values are random (uncached/unshared) for every other .card element on the page. Different rectangles all around.</p>
+<p>And no, this has nothing to do with stylesheet caching. random() will roll the dice on every page load.</p>
+<p>The element-scoped keyword all by its lonesome replaces auto (which is shorthand for the element-scoped property-index-scoped properties). That drops the property/index part, so every call on the same element now shares one roll, and each card gets its own roll.</p>
+<p>Or maybe a better way of saying it is that each .card gets its own roll and spits out a differently sized square.</p>
+<p>Wait, what?! Squares?! Those aren’t rectangles! The .cards are indeed different sizes, but they’re perfectly square, too. There’s no hidden name here. The browser builds a cache name from four slots:</p>
+<p>With element-scoped alone, the first two slots are null, so width and height produce the same cache name on a given card. That means one roll per card, applied to both. Imagine something like this:</p>
+<p>…where the two nulls match on the same element share the same roll. And each .card is still its own randomly-generated square size because they are element-scoped. The same roll for each property. A separate roll for each element.</p>
+<p>You might think (as I did) that we can make ALL THE THINGS square leaving element-scoped out of the mix:</p>
+<p>But that’s not technically correct. If you leave the keyword out, you get auto, which again, is element-scoped property-index-scoped. Width and height get separate rolls, and so does every card. That’s the rectangle behavior from the start of the article.</p>
+<p>And we’re back to random rectangles just like the default usage: one roll for each property per .card element on the page. The end is the beginning is the end.</p>
+<p>So, how do we get perfect equally-sized squares for all of the cards? As in “One Roll to Rule Them ALL”?</p>
+<p>I mean, we could simply make one roll for the width property property-index-scoped, slap aspect-ratio on there and call it a day, right?</p>
+<p>That absolutely works and it’s the right approach. But ignoring that for the sake of explanation, let’s say we really, really want to go all-in on an all-random approach. We can certainly do that relying on a named cache-key:</p>
+<p>Two approaches, same result. But aspect-ratio is clearly easier to read and write.</p>
+<p>OK, back to rectangles. The property-scoped keyword gives us random rectangular dimensions that are shared with all other .card components:</p>
+<p>It’s a little confusing to me when to use dashed-idents. I thought the idents were about differencing scoped properties, but it turns out they are more about sharing scoped properties between components. Let’s dig in that because it’s wild.</p>
+<p>Why on earth would you use dashed-idents at all? It makes sense when we’re dealing with a more complicated example where perhaps multiple components share the same randomly-generated value. Like, maybe we have a .banner component where we want to re-use the --width. In this case, the dashed-ident acts as a namespace to share (cache) the same value with other components:</p>
+<p>I’m going to muddy the water here because each random() property-scoped adds the property name to the cache name. Huh?</p>
+<p>It helps to look at a slightly different example where all random() instances have the same dashed-ident (--size):</p>
+<p>Behind the scenes, the CSS looks more like this:</p>
+<p>…where ua-* is a <random-ua-ident> auto-generated by the browser (i.e., user agent, hence “ua“) based on the property it’s linked to (e.g., width). We don’t write those, the browser does. Now we can have random property values on the same element but share those values between matching elements and components, even with the same ident!</p>
+<p>And notice that the random ranges are the same in each component. The ranges can differ. The dashed-ident is what carries over, meaning the roll carries over to other components with that same name.</p>
+<p>We’ll poke at why that happens in the next section.</p>
+<p>The ident can still be useful because, with property-scoped, each component width and height get separate rolls even though they share an ident.</p>
+<p>At least, I think that’s helpful where idents could clash?</p>
+<p>Un-scope the property and we get the same roll per property per matching element and component. In this example, we get consistently sized squares.</p>
+<p>Another way to RULE THEM ALL! The only difference from the earlier consistent square example is that we’ve supplied a different component with the same ident to share the random values.</p>
+<p>You might think (again, as I did) that all random ranges have to be the same to share a roll just like that last example. Wrong! They still share the same roll, but what the dice rolls is relative to the range.</p>
+<p>In other words, a roll is not returning an exact size, like 200px, but a base value between 0 and 1 instead, like 0.5.</p>
+<p>Let’s say we do indeed roll a 0.5. Here’s how that evaluates for each range:</p>
+<p>All component property random() calls with matching --size scale their ranges by the same roll.</p>
+<p>I know, confusing. I’m still wrapping my head around all this, too. But it gets clearer once you understand that random() returns two values — one between the range and a base value between 0 and 1 — and then grok the arithmetic.</p>
+<p>The evaluation semantics of custom properties can make random functions act a little unpredictably if you’re not careful.</p>
+<p>The big gotcha? I think it’s that random() isn’t evaluated on the variable itself, but where var() is used. In other words, the width and height will come out to different random values. It’s like two rolls, one for each property.</p>
+<p>Let’s look at other scenarios building off the spec’s example.</p>
+<p>I guess custom properties/variables are most useful where the same random range is reused. Or maybe when working with certain types of values in the range. Otherwise, it just makes things less readable.</p>
+<p>I’m going to stop things here. There are more nuances for sure (like we didn’t really get into the fixed keyword). I just find it useful to write this stuff down. And then re-write it. And re-write it. And…</p>
+<p>No go read Mat’s article over at Piccalilli!</p>
+<p>Your email address will not be published. Required fields are marked *</p>
+<p>Save my name, email, and website in this browser for the next time I comment.</p>
+<p>Notify me of follow-up comments by email.</p>
+<p>Join our community of front-end nerds! You'll get into the Discord server and member-only perks and free swag.</p>
+<p>Sign up to get front-end roundups, browser updates, and exclusive content sent to your inbox bi-weekly.</p>
+<p>Get your t-shirts, prints, stickers, and yes, even mousepads at the brand-spankin' new CSS-Tricks store, now open.</p>
+<p>CSS-Tricks is powered by a small team of real-life humans.</p>
+<p>Handwritten. Twice a month. No spam. See past issues →</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://www.docker.com/blog/announcing-docker-vmm-ga/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://css-tricks.com/css-random-cache/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

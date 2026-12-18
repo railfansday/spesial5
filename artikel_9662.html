@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Nabbra</title>
+    <title>List a Background Work Queue in a Worker Workflow — Choose Replayable Drains</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9662.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,24 +15,41 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Nabbra</h1>
+        <h1>List a Background Work Queue in a Worker Workflow — Choose Replayable Drains</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-18</p>
         
         <div class="article-body">
+            <img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Frn2rg52sfpnx71lqpjyo.png" alt="List a Background Work Queue in a Worker Workflow — Choose Replayable Drains" style="max-width:100%; height:auto; border-radius:8px;">
             
-            
-            
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Frn2rg52sfpnx71lqpjyo.png" alt="List a Background Work Queue in a Worker Workflow — Choose Replayable Drains" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p><p>
-            Clearer speech for people with hearing loss, on your phone
-          </p>
-          <p>
-            <a href="https://www.producthunt.com/products/nabbra?utm_campaign=producthunt-atom-posts-feed&amp;utm_medium=rss-feed&amp;utm_source=producthunt-atom-posts-feed">Discussion</a>
-            |
-            <a href="https://www.producthunt.com/r/p/1364268?app_id=339">Link</a>
-          </p></p>
+                <p>Short answer: list the queue with a read-only snapshot, then drain a rate-limited game worker by replaying unfinished jobs behind an idempotent side-effect record.</p>
+<p>Queue draining for a game worker is a recovery procedure, not a delete button. When a rate-limited pool must stop, the safe choice is usually a replayable handoff: stop claiming new jobs, finish or requeue each claimed job, and record the application side effect with an idempotency key. A fast shutdown can look healthy while dropping match rewards, telemetry batches, or moderation actions.</p>
+<p>The useful mental model is a door and a ledger. Close the door to new work. Then reconcile the ledger of work already inside. In a gaming backend, that means a drain request should reduce concurrency to zero for new claims, let in-flight calls reach a bounded deadline, and put unfinished jobs back where another worker can claim them. Recovery wins over a neat process exit.</p>
+<p>A queue item has more than payload data. It also has ownership, attempt count, visibility deadline, and the side effects triggered by processing. Listing the queue while ignoring those fields creates a misleading inventory. You can count 200 jobs and still lose the 17 that were acknowledged after a reward write but before the process exited.</p>
+<p>For a rate-limited pool, I use four states in the operational record: available, leased, completed, and abandoned. The queue implementation may name them differently, but the transitions must be observable. A lease has an expiry. A completion has a durable event or database record. An abandoned item has a reason and a next action.</p>
+<p>The drain sequence is deliberately boring:</p>
+<p>The snapshot matters during an incident. “The worker stopped” is a process fact. “Eight leases expired, three jobs replayed, and zero reward events are unresolved” is a recovery fact.</p>
+<p>A cron schedule can trigger this workflow, but cron does not provide queue ownership or side-effect semantics. The Linux crontab manual describes scheduling fields and execution timing; it does not turn a command into a transactional queue drain. Treat the scheduler as the clock, and keep the drain protocol in the worker and queue layers.</p>
+<p>Here is a small TypeScript-shaped contract. It is intentionally generic so the same behavior can sit behind a hosted queue, a database table, or a self-managed broker. The important parts are the state transition and the idempotency key, not the transport.</p>
+<p>This example uses a short lease timeout so the loop can observe the drain deadline. In production, the handler also needs a lease-renewal rule for work that can exceed the initial visibility window. Renewal should stop when draining begins; otherwise a stuck handler can keep ownership forever.</p>
+<p>The key reward:<matchId>:<jobId> makes a retry safe only if applyRewardOnce enforces uniqueness in durable storage. A process-local Set is not enough. If the worker crashes after the reward write and before complete, the next worker must be able to repeat the call and receive an already-applied result.</p>
+<p>A queue listing endpoint should be observational. It should read leases and counters without claiming, acknowledging, extending, or deleting jobs. That sounds obvious, yet a common cleanup script calls the same receive operation used by workers and accidentally starts the visibility timer. The list then becomes a partial drain.</p>
+<p>Expose a snapshot with fields that explain recovery:</p>
+<p>The list should be sampled at a known timestamp and labeled with an approximation when the backing store cannot provide a consistent read. During a match launch, a count that is five seconds old may still be useful; an unlabeled count invites false precision. Keep payloads out of the listing unless operators need a redacted reason to recover a specific job. Player identifiers and chat content do not belong in a general health view.</p>
+<p>For observability, graph the age of the oldest lease and the rate of releases. Queue depth alone misses the classic failure where depth falls because workers are exiting while leases remain invisible. An alert on “leased age exceeds two lease intervals while drain is active” points to recovery work. A separate alert on unresolved side-effect keys catches application damage after the queue appears empty.</p>
+<p>A drain deadline is a policy choice. A 30-second window may fit a routine deploy, but a regional failover may allow only five seconds. Shorter deadlines improve recovery speed and increase replay volume. Longer deadlines reduce replays and delay replacement capacity. Pick the boundary from the game action’s business tolerance: a cosmetic analytics batch can replay freely, while a paid tournament reward needs a durable idempotency record before acknowledgment.</p>
+<p>I initially treated “acknowledge before shutdown” as the cleanest rule. The failure mode is subtle: the acknowledgment succeeds, the process dies while writing the reward, and the queue is now empty. The corrected rule is to commit the side effect, record its idempotency key, and acknowledge last. That ordering leaves a replay on crash, which is manageable, instead of an untraceable loss.</p>
+<p>If the side effect cannot be made idempotent, route the job to a review state with the original payload hash and attempt history. Do not hide that exception by marking the job complete. Operational recovery needs an explicit human decision, even if the normal path is automatic.</p>
+<p>“Why not pause the scheduler and let the worker exit?” Pausing future triggers protects against new batches, but it says nothing about leases already held. A worker pool can be quiet at the scheduler while still carrying side effects in memory. The drain protocol must inspect the worker’s owned set and reconcile it before exit.</p>
+<p>“Why list the queue if the counts are eventually consistent?” Because a bounded, labeled snapshot is still evidence. Pair it with the timestamp, lease age, and release counters, then compare two snapshots across one lease interval. The trend tells you whether recovery is progressing. A single number without its read semantics cannot.</p>
+<p>The practical decision rule is simple: choose replayable draining when you can make the application effect idempotent; choose a review queue when you cannot; and reserve forced termination for a deadline that is visible in the incident record. That keeps the worker replaceable while preserving the game’s durable state.</p>
+<p>DEV Community — A space to discuss and keep up software development and manage your software career</p>
+<p>Built on Forem — the open source software that powers DEV and other inclusive communities.</p>
+<p>Made with love and Ruby on Rails. DEV Community © 2016 - 2026.</p>
+<p>We're a place where coders share, stay up-to-date and grow their careers.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://www.producthunt.com/products/nabbra" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://dev.to/viggoknight2318/list-a-background-work-queue-in-a-worker-workflow-choose-replayable-drains-352" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
