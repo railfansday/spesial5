@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>How to Add Idempotency Keys to a Node.js API with PostgreSQL</title>
+    <title>My Monitoring Tool Said &quot;0 Events&quot; 6 Times in a Row. It Was Lying Every Time.</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_10482.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,54 +15,54 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>How to Add Idempotency Keys to a Node.js API with PostgreSQL</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-18</p>
+        <h1>My Monitoring Tool Said &quot;0 Events&quot; 6 Times in a Row. It Was Lying Every Time.</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-19</p>
         
         <div class="article-body">
-            <img src="https://uploads.sitepoint.com/wp-content/uploads/medium_idempotency_featured_v2_dda4ead290.png" alt="How to Add Idempotency Keys to a Node.js API with PostgreSQL" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://uploads.sitepoint.com/wp-content/uploads/medium_sitepoint_cover2_99633f6e77.png" alt="My Monitoring Tool Said &quot;0 Events&quot; 6 Times in a Row. It Was Lying Every Time." style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://uploads.sitepoint.com/wp-content/uploads/medium_idempotency_featured_v2_dda4ead290.png" alt="How to Add Idempotency Keys to a Node.js API with PostgreSQL" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://uploads.sitepoint.com/wp-content/uploads/medium_sitepoint_cover2_99633f6e77.png" alt="My Monitoring Tool Said "0 Events" 6 Times in a Row. It Was Lying Every Time." style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
                 <p>Have 30-200 Employees? Make $50k-$500k selling your data for AI Training.</p>
 <p>Have 30-200 Employees? Make $50k-$500k selling your data for AI Training.</p>
 <p>Stay up to date with AI tools, model releases, and developer workflows that matter.</p>
-<p>A mobile app sends POST /orders. The server creates the order, but the response is lost when the phone switches from Wi-Fi to 4G. The app sees a timeout and retries. Now the customer has two orders, and your support team has a refund to process.</p>
-<p>Retrying is the right thing for a client to do. The problem is that POST is not idempotent: RFC 9110 defines GET, PUT and DELETE as idempotent methods, but not POST or PATCH. Repeating a POST can repeat its side effects.</p>
-<p>An idempotency key fixes this. The client generates a unique key for each logical operation and sends it with every attempt. The server does the work once, stores the response against the key, and returns the stored response for any retry. The IETF HTTPAPI working group is standardizing this pattern as the Idempotency-Key HTTP header field, and this tutorial follows its recommendations.</p>
-<p>We'll build it with Node.js, Express 5 and PostgreSQL. By the end you'll have a table that stores keys, a function that safely claims a key under concurrent requests, an Express route that replays stored responses, and a client that retries without creating duplicates.</p>
-<p>The client's job is simple: generate a key, usually a UUID, and send the same key on every retry of the same operation. The draft defines the header value as a quoted string:</p>
-<p>The server's job is harder, because every request falls into one of five cases:</p>
-<p>To tell case 3 from case 4, the server stores a fingerprint of the request alongside the key. A matching fingerprint means a genuine retry; a different one means key reuse. Case 5 is the one most implementations get wrong, because it only shows up under concurrency. A database constraint handles it for us.</p>
-<p>Create a project and install the two dependencies:</p>
-<p>The key table records who sent the key, the request fingerprint, whether the work has finished, and the response to replay:</p>
-<p>Two details matter here. The primary key includes client_id, so keys are scoped per client: two customers who happen to generate the same value can't see each other's responses. And locked_until lets the server recover a key whose request crashed halfway, which we'll use in Step 3.</p>
-<p>The draft defines the header value as a structured field string, which means it arrives wrapped in double quotes. Many clients send it without quotes, so the parser below accepts both and limits the characters and length it will store:</p>
-<p>The fingerprint has to be identical for identical requests, even if a client serializes the JSON body with its properties in a different order. Sorting object keys before hashing takes care of that. The hash uses SHA-256 from Node's built-in crypto module:</p>
-<p>Including the method and path means a key reused on a different endpoint counts as a mismatch, not as a retry.</p>
-<p>The tempting approach is to SELECT the key, and insert it if nothing comes back. Under concurrency that fails: two retries arriving a few milliseconds apart both see no row, and both do the work.</p>
-<p>Instead, let the primary key decide. INSERT ... ON CONFLICT DO NOTHING either inserts the row or does nothing, atomically, even across many application processes. The PostgreSQL INSERT documentation describes this behavior in detail. If the insert returns a row, this request owns the key. If not, we read the existing row and decide which case we're in:</p>
-<p>The UPDATE in the last step is also atomic. If two retries find the same expired lock, only one of them matches the locked_until < now() condition and gets the key. If the row disappears between the two queries, for example because it was released after a failure, the function reports in_progress and the client simply retries.</p>
-<p>Set LOCK_SECONDS comfortably above the slowest time your operation takes. If the lock expires while the original request is still running, a retry can take over and run the work a second time.</p>
-<p>Once a request owns the key, it creates the order and marks the key as completed. Both writes happen in one transaction, so there is no moment where the order exists but the key still says in_progress, or the other way round. Note that a transaction in node-postgres has to use a single client checked out from the pool, as the node-postgres transaction documentation explains:</p>
-<p>releaseKey runs when the work fails. Deleting the claim lets the client retry with the same key instead of waiting for the lock to expire. It only deletes rows that are still in progress, so a completed response is never thrown away.</p>
-<p>The route validates the body first. A request with invalid input never touches the key table, so the client can fix the input and resend with the same key. Error responses use the application/problem+json format from RFC 9457, which the idempotency draft also uses in its examples:</p>
-<p>The server side only works if the client keeps the key stable. The most common client bug is generating a new key inside the retry loop, which turns every retry into a new operation. Generate the key once per logical action, before the first attempt:</p>
-<p>The catch branch is the reason idempotency keys exist. After a timeout, the client can't know whether the order was created. With a stable key, retrying is safe either way: if the first attempt succeeded, the retry returns the stored order; if it didn't, the retry creates it. The random jitter spreads retries out, so many clients recovering from the same outage don't all hit the server at once.</p>
-<p>In a browser or mobile app, store the key with the pending action, for example in the form state or a local queue. If the user taps "Place order" again after an error, reuse it. Only generate a new key when the user starts a genuinely new action.</p>
-<p>Keys can't live forever, or the table grows without limit. The draft leaves the retention period to the server but says it should be published in the API documentation, so clients know how long a retry stays safe. Twenty-four hours covers most retry scenarios. A scheduled job can delete older rows in batches:</p>
-<p>Run it every few minutes from cron or your job scheduler until it deletes zero rows. Deleting in batches keeps each transaction short, and the created_at index from Step 1 keeps the inner query fast. A retry that arrives after its key has expired is treated as a new request, which is why the retention period belongs in your documentation.</p>
-<p>Start the server with node server.js, then send the same request twice:</p>
-<p>The second request lists the properties in a different order, and it's still recognized as a retry because of the canonical fingerprint. Both responses carry the same order ID, and the orders table contains one row.</p>
-<p>Now change the quantity while keeping the key. The server answers 422, because the key now belongs to a different request:</p>
-<p>To see the concurrent case, add await new Promise((r) => setTimeout(r, 3000)); before completeKey in the route, restart the server, and fire two requests with a new key at the same time:</p>
-<p>One request prints 201 and the other 409. Without the ON CONFLICT claim, both would have printed 201 and created two orders. Remove the delay when you're done.</p>
-<p>This design guarantees that the database work in Step 4 happens once per key. Two situations need extra care:</p>
-<p>Idempotency keys don't replace other safeguards either. A unique constraint on a natural business key, such as one payment per invoice, still catches duplicates that arrive with different keys, for example when a user submits the same form from two tabs.</p>
-<p>With one table, an atomic claim and a transaction that stores the response next to the work, POST endpoints become safe to retry. Clients get a simple rule: generate one key per action, reuse it on every retry. The server takes care of the rest, including the concurrent retries that a SELECT-then-INSERT approach misses.</p>
-<p>The same pattern works for PATCH endpoints and for webhooks you send to other systems. Start with the endpoints where a duplicate costs real money or confuses a customer, and publish your key format and retention period in the API documentation so client developers know what to send.</p>
+<p>In an earlier piece, I wrote about building an open-source tool that automates SOC 2 evidence collection from AWS and GitHub for small teams who can't afford Vanta or Drata. That version had two collectors, a dashboard, and real validated results, including a genuine bug in the GitHub collector that only showed up when testing against a personal account instead of an org.</p>
+<p>Since then I've added four things: continuous monitoring, AI-assisted remediation guidance, broader compliance-criteria coverage, and a real test suite with CI. This piece is about a second bug I found while building those, one considerably more dangerous than the first, and the design decisions that came out of fixing it.</p>
+<p>Continuous monitoring works by polling AWS CloudTrail for activity relevant to the tool's compliance checks, then triggering a targeted re-check only when something actually happened. I tested it by deleting a test IAM user and watching the dashboard. It should have caught the DeleteUser event on the next poll.</p>
+<p>My first reaction was that it was broken. The useful part wasn't that reaction; it was not stopping there. I checked whether the event had actually occurred, then checked the permissions on the IAM user running the tool. It didn't have CloudTrail:LookupEvents, so every lookup_events call was throwing an AccessDeniedClientError.</p>
+<p>Here's where it got interesting. The code looped through 14 relevant event names, calling lookup_events for each, catching exceptions along the way. After all 14 failed with AccessDenied, found_events was empty, so the function returned events_found: 0. The scheduler saw 0 events, recorded a clean poll, and moved on, exactly the same result as a legitimate quiet period.</p>
+<p>What this means for you: if your monitoring code has a bare except around an external API call, "I checked and found nothing" and "I couldn't check at all" currently look identical to anything downstream. That's worth auditing in your own pipelines even if you've never touched this tool.</p>
+<p>The comment explains the original intent reasonably well: don't let one flaky lookup kill the whole poll. The problem is the same except block swallows a systemic permissions failure exactly the same way it handles a single transient one.</p>
+<p>If every lookup fails, the result now carries an explicit "ERROR" status, and the scheduler writes a visible, red check_history entry instead of a clean one.</p>
+<p>This exists so the exact bug can't silently come back if someone later "simplifies" the error handling.</p>
+<p>The efficient version of this would be event-driven, AWS EventBridge pushes a notification the moment something happens. I didn't build it that way, and it's a constraint, not a preference: a laptop doesn't have a public address. EventBridge, SNS, or any push-based system works by sending an HTTP POST to a URL that has to be reachable from AWS's servers, a public IP or hostname, an open firewall, a valid TLS cert, permanent uptime. localhost:8000 means nothing to AWS.</p>
+<p>Polling flips the direction: the tool reaches out to AWS on a schedule, which works from anywhere with outbound HTTPS. The tradeoff is latency and some wasted calls when nothing happened, but it needs zero infrastructure of its own. For a self-hosted, localhost-first tool, that tradeoff is the right one.</p>
+<p>Once the tool finds a problem, the next question is what to do about it. I didn't want to require an AI API key, but I also didn't want to settle for generic advice when AI could make it specific.</p>
+<p>Tier 1 covers every finding category, IAM MFA, S3 public access, branch protection, with actual click-by-click instructions, not generic advice. Tier 2 is opt-in: the tool sends the specific finding's detail (username, bucket name, repo name) to the model and gets back guidance naming that exact resource.</p>
+<p>The last piece was going back and adding a real automated test suite and CI pipeline after the functionality already worked. Every core module now has pytest unit tests that run without real AWS or GitHub credentials, all external calls are mocked, so any contributor can verify correctness before touching a live account. GitHub Actions runs the full suite on every push.</p>
+<p>For a project whose entire value proposition is "trust this to tell you what's broken," the tool itself being verifiably correct isn't optional.</p>
+<p>The test suite: 26 tests across seven files, covering the diffing logic, both AI providers (mocked), PDF export, and the regression test above. All 26 pass, and CI runs automatically on every push.</p>
+<p>Continuous monitoring, live: after deploying the fix, I deleted a real test IAM user and watched the poll log:</p>
+<p>Six consecutive honest "0 events" polls, followed by one that correctly caught the real DeleteUser action with the exact CloudTrail event name attached. A tool that only ever shows activity would be easy to fake; one that correctly reports "nothing happened" most of the time, then correctly catches the one poll where something did, is harder to dismiss as coincidence.</p>
+<p>AI-tailored remediation, live: run against a real GitHub account with 14 repos, none with branch protection enabled, the tool returned this for one specific finding:</p>
+<p>"To address the finding regarding the 'terraform-provider-aws' repository, you need to enable branch protection for the 'main' branch. This action will help you comply with SOC 2 CC8.1 by ensuring that all changes are reviewed before they are merged into the default branch."</p>
+<p>It named the exact repository and its actual default branch, not a templated response with a variable swapped in.</p>
+<p>No. It's a free starting point for teams that can't afford those tools yet, not a competitor to them.</p>
+<p>No, every AWS and GitHub call is read-only.</p>
+<p>What happens if the tool loses permissions after it's already running?</p>
+<p>With the fix, it surfaces an explicit ERROR status and a visible failure message instead of silently reporting "all clear."</p>
+<p>Why polling instead of real-time webhooks?</p>
+<p>Because a self-hosted tool on a laptop has no publicly reachable address for AWS to call. Polling needs no inbound infrastructure.</p>
+<p>Do I need an OpenAI or Anthropic key to use it?</p>
+<p>No, the free tier covers every finding category with hand-written remediation steps. AI guidance is opt-in.</p>
+<p>Is the test suite real, or just a few happy-path checks?</p>
+<p>26 tests across seven files, all mocked (no live credentials needed to run them), including a dedicated regression test for the exact bug this article describes.</p>
+<p>SOC 2 compliance tooling was built for companies with dedicated security teams and compliance budgets. A five-engineer startup closing its first enterprise deal faces the same audit requirements with none of those resources. This tool is self-hosted, open-source, and talks directly to your own AWS/GitHub accounts, no subscription, no vendor, no data leaving your environment. The whole project is built around one constraint: a two-person team should be able to run it, understand what it's checking, and act on what it finds.</p>
+<p>Since this round of work, I've also added a one-click executive report: a plain-English PDF summary of the account's SOC 2 posture, written for a non-technical stakeholder rather than an engineer, using the same AI key. And compliance coverage now includes a CC6.2 check for stale IAM access keys, unused or un-rotated for 90+ days, with the same free, hand-written remediation steps as every other finding.</p>
+<p>Suman Shashikumar is a Site Reliability Engineer with 10+ years of experience, currently at J.P. Morgan. This project was built entirely independently, outside the scope of his employment. Source: github.com/sumansetty12/SOC2</p>
 <p>Get the freshest news and resources for developers, designers and digital creators in your inbox each week</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://www.sitepoint.com/how-to-add-idempotency-keys-to-a-node-js-api-with-postgresql/?utm_source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://www.sitepoint.com/my-monitoring-tool-said-0-events-6-times-in-a-row-it-was-lying-every-time/?utm_source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

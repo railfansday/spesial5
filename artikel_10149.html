@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Why React setState with the Same Value Still Renders</title>
+    <title>Clarifying random() Cache</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_10149.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,61 +15,71 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Why React setState with the Same Value Still Renders</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-18</p>
+        <h1>Clarifying random() Cache</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-19</p>
         
         <div class="article-body">
-            <img src="https://uploads.sitepoint.com/wp-content/uploads/medium_data_af1bc45b69.png" alt="Why React setState with the Same Value Still Renders" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://css-tricks.com/wp-content/uploads/2026/11/dice-cube.webp" alt="Clarifying random() Cache" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://uploads.sitepoint.com/wp-content/uploads/medium_data_af1bc45b69.png" alt="Why React setState with the Same Value Still Renders" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://css-tricks.com/wp-content/uploads/2026/11/dice-cube.webp" alt="Clarifying random() Cache" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Have 30-200 Employees? Make $50k-$500k selling your data for AI Training.</p>
-<p>Have 30-200 Employees? Make $50k-$500k selling your data for AI Training.</p>
-<p>Stay up to date with AI tools, model releases, and developer workflows that matter.</p>
-<p>Unexpected re-renders are a frequent source of confusion in React applications. Developers call setState with the same value, expect React to skip rendering entirely, and then discover through logging or profiling that the component function still executes.</p>
-<p>This article dissects the internal comparison logic React uses, clarifies the distinction between component execution and DOM commits, and provides practical strategies to avoid unnecessary work. All examples target React 19 (install: npm install react@19 react-dom@19) and use function components with hooks. Strict Mode implications are noted where relevant.</p>
-<p>Clicking the button passes the current count back into setCount. According to the React 19 documentation, React skips re-rendering the component and its children when the next state is identical to the current state as determined by Object.is. Yet the documentation also warns that "in some cases" React may still call the component function before skipping child work. The console log may or may not fire, depending on pending work, batching, and whether the app runs in development with Strict Mode enabled. That ambiguity is the core puzzle this article resolves.</p>
-<p>React compares previous and next state values using Object.is(prevState, nextState). Not ===. Not deep equality. Object.is is a reference comparison for objects and a value comparison for primitives, but it diverges from strict equality in two edge cases:</p>
-<p>For state management, the critical takeaway is that two objects with identical properties are still different values if they occupy different memory references. A newly created { count: 0 } is never equal to a previously created { count: 0 }. This comparison rule is consistent between React 18 and React 19. Hook dependency arrays are checked element-by-element, applying Object.is to each individual dependency. The array itself is never compared as a single value. The same per-element Object.is logic also underlies the default prop comparison inside React.memo, though those are separate mechanisms.</p>
-<p>React has two distinct paths for skipping unnecessary work when state has not changed.</p>
-<p>React eagerly bails out when it determines, before scheduling render work, that the queued update produces the current state. The component function does not execute, React does not reconcile the tree, and no commit happens.</p>
-<p>React performs a render-phase bail-out when it has already begun processing work for a fiber. It invokes the component function, discovers that the resulting state is unchanged, and discards the render output without committing to the DOM. As an optimization, React typically does not recurse into children, though child-skipping is not an absolute guarantee. The component function does execute in this case. This is the mechanism behind the "same value still renders" phenomenon.</p>
-<p>React performs a render-phase bail-out when it has already begun processing work for a fiber. It invokes the component function, discovers that the resulting state is unchanged, and discards the render output without committing to the DOM.</p>
-<p>The exact conditions determining which path React follows depend on internal scheduling, lanes, batching, reducer queues, transitions, and concurrent rendering. The commonly stated heuristic that eager bail-out fires when there are no pending updates while render-phase bail-out fires when there are pending updates is a useful mental model but is not a stable public guarantee. React's documentation frames same-state skipping as an optimization and explicitly allows component invocation in some cases.</p>
-<p>After a component has rendered with pending work, React may not eagerly bail out of a subsequent setState call with the same value because it cannot cheaply verify that no intermediate reducer or lazy initializer changed the value. The component function may execute once before React confirms the state is unchanged and discards the output.</p>
-<p>Clicking "Set to 1" transitions state from 0 to 1 and triggers a committed render. Clicking "Set to 1 again" dispatches the same value. In React 19 production mode, the component function typically executes once more (render-phase bail-out) before React confirms nothing changed and skips the commit and child work. A subsequent identical click is then often eagerly bailed out entirely. However, these invocation counts are not guaranteed by React's public API. Strict Mode in development doubles invocations, and batching or concurrent features can alter the sequence. Never rely on console log counts alone to infer whether a DOM commit occurred.</p>
-<p>Calling setState with a new object literal always creates a fresh reference, so Object.is returns false regardless of the object's contents:</p>
-<p>The first handler creates a new { count: 0 } on every click. Object.is returns false, preventing any state-equality bail-out, so React proceeds with reconciliation. The second handler returns the existing state reference from the updater function. Object.is returns true, making the update eligible for a bail-out. The same logic applies to arrays ([...items] creates a new reference) and inline callback functions.</p>
-<p>Critically, mutating an object and passing the same reference is a correctness bug:</p>
-<p>React treats the reference as unchanged and skips the update. State must be treated as read-only; updates should always create new objects when contents change.</p>
-<p>React permits a component to update its own state during rendering for narrowly defined derived-state adjustment patterns. This exception applies only to the component updating its own state. React does not permit a component to update another component's state during render and will throw an error in development. When this happens, React discards the current JSX result and immediately retries rendering. The Object.is check still applies, but the retry mechanism is distinct from ordinary event-handler state updates. Render-time state updates must be conditional to avoid infinite render loops.</p>
-<p>The following table summarizes bail-out behavior across common scenarios. Because React's documentation frames these as optimizations rather than guarantees, the table uses qualified language rather than absolute assertions. Component execution and DOM commits are distinct events.</p>
-<p>Qualifier convention: "Typical" means the behavior occurs consistently in production builds under normal conditions but is not contractually guaranteed by React's public API. "No" means definitionally excluded. "Yes" means documented expected behavior under stated conditions.</p>
-<p>A profiler commit indicates committed work; it does not mean every rendered component changed the host DOM. A new state reference can trigger reconciliation that ultimately produces identical output, resulting in no DOM mutation.</p>
-<p>Primitives pass Object.is checks in constant time with no heap allocation. When a component tracks a single boolean, number, or string, identity comparison is trivially correct. Objects are appropriate when state is naturally structured, but they require disciplined immutable updates to ensure changed values receive new references.</p>
-<p>The updater function pattern allows conditional logic that preserves the existing reference when no actual change is needed:</p>
-<p>After enabled is already true, clicking the button returns prev unchanged. Object.is sees the same reference and the update is eligible for a bail-out. The updater must be pure and safe to invoke more than once, as React may call it multiple times in development.</p>
-<p>When a component computes derived values consumed by memoized children, useMemo returns the same object reference between renders as long as every dependency passes Object.is. It does not prevent the containing component from rendering; it stabilizes values for downstream consumers. useRef preserves a mutable value across renders but does not trigger re-renders when updated. Reading or writing ref.current during the render function body is discouraged in Concurrent Mode; prefer useEffect or useLayoutEffect for side-effectful ref access.</p>
-<p>How do you stop a parent's render-phase bail-out from cascading into children? React.memo compares props with Object.is by default and can skip a child component's render when its props are unchanged. Even if a parent executes due to a render-phase bail-out, memoized children avoid cascading work. However, memo does not prevent re-renders caused by the child's own state updates or consumed context changes. New object or function props defeat default memoization unless you stabilize the values with useMemo or useCallback.</p>
-<p>A component function execution without a commit is not equivalent to a DOM update. The function runs, React compares the output, determines nothing changed, and discards the result without touching the DOM or, in most cases, recursing into children. Profile first to confirm the render costs more than the memoization overhead before adding useMemo, useCallback, React.memo custom comparison functions, or state restructuring.</p>
-<p>A component function execution without a commit is not equivalent to a DOM update. The function runs, React compares the output, determines nothing changed, and discards the result without touching the DOM or, in most cases, recursing into children.</p>
-<p>The Profiler records interactions and reports which components rendered and which commits occurred. The "Highlight updates when components render" setting in DevTools visualizes component updates, though it shows component execution rather than proving whether a commit reached the DOM. Compare profiler commit counts, development console logs, and actual DOM mutations as three separate signals. Test production builds separately, as Strict Mode and development diagnostics alter invocation counts.</p>
-<p>A commit-safe render counter uses useEffect to increment only after committed renders, avoiding the pitfalls of mutating refs during the render phase in Concurrent Mode:</p>
-<p>Note: This hook counts committed renders via useEffect, which runs only after React commits. This avoids the problem of mutating ref.current during render, which is discouraged in Concurrent Mode because renders can be interrupted and retried, inflating counts without a corresponding commit. The returned value reflects the commit count as of the last completed commit; it will be zero on the initial render before the first effect fires.</p>
-<p>This hook tracks committed renders, not component function invocations. For render-invocation measurement, use the React DevTools Profiler or a Profiler callback, while recognizing that effects run after commits and are also affected by development-mode behavior. Always document whether Strict Mode is enabled when reporting render counts. In Strict Mode (development only), React invokes the render function twice per update, so invocation-based counters will report double the expected value.</p>
-<p>React generally skips the re-render when state has not changed, but the component function may still run before React skips child work. The official React 19 documentation explicitly describes this possibility. Developers who assume "React never re-renders if state hasn't changed" are applying too absolute a rule.</p>
-<p>Object.is is not the same as ===. They diverge for NaN (where Object.is returns true but === returns false) and signed zeros (where Object.is(+0, -0) returns false but +0 === -0 returns true).</p>
-<p>"React.memo prevents setState re-renders inside the component." No. memo skips renders driven by unchanged parent props. The component still re-renders for its own state updates and consumed context changes.</p>
-<p>useCallback and useMemo stabilize returned values based on dependency comparisons. They do not change how useState compares values or stop the component itself from re-rendering.</p>
-<p>A new state reference prevents the state-equality bail-out and triggers reconciliation, but if the rendered output is identical, no host DOM mutation occurs. A new object does not automatically mean a DOM update.</p>
-<p>Object.is gates every state comparison in React. When React can confirm before scheduling work that the new state matches the current state, the component function never executes. When it cannot, the function runs, but React discards the output without committing if nothing changed. Neither behavior is an absolute guarantee; both are implementation optimizations.</p>
-<p>Same-value renders are intentional and not equivalent to DOM updates. Profile before optimizing, prefer primitives for simple state values, and treat objects as immutable.</p>
-<p>Same-value renders are intentional and not equivalent to DOM updates. Profile before optimizing, prefer primitives for simple state values, and treat objects as immutable. The comparison table above provides a quick reference for predicting bail-out behavior across common scenarios.</p>
-<p>For authoritative details, consult the official React documentation for useState, updating objects in state, React.memo, and useEffect.</p>
-<p>Sharing our passion for building incredible internet things.</p>
-<p>Get the freshest news and resources for developers, designers and digital creators in your inbox each week</p>
+                <p>This is something that came up in the CSS-Tricks member community the other day when discussing Mat Marquis’ epic random() article, which is the most thorough read about the function as a whole that I’ve seen.</p>
+<p>There’s one part in Mat’s piece that got us talking that I think is worth highlighting. I thought I’d take a stab at it. Well, the best I can. Cache is a loaded dev term and we have to put on a different mental hat to unpack what it means in the context of randomly-returned values in CSS, as opposed to say, serving a cached stylesheet.</p>
+<p>The spec is still very much in draft mode as I write this, so things may perhaps change. And things quickly get messy, so I find it’s often helpful to sum things up right at the git-go:</p>
+<p>At its simplest, caching random() values is less about the values we get when refreshing a page than it is about how those values are shared between elements and between calls.</p>
+<p>I’m finding it helpful to think about it in terms of rolling dice 🎲.</p>
+<p>CSS random() rolls a die and returns whatever it lands on. Say we’re working with .card elements that have a random width and height:</p>
+<p>It gets more basic than that because the auto keyword abstracts the element-scoped and property-index-scoped keywords. We’ll get into keywords later.</p>
+<p>…which becomes even more basic because auto is the default:</p>
+<p>It’s like we’re getting two rolls: one random value for the .card‘s height and another random value for the .card‘s width.</p>
+<p>And those two values are random (uncached/unshared) for every other .card element on the page. Different rectangles all around.</p>
+<p>And no, this has nothing to do with stylesheet caching. random() will roll the dice on every page load.</p>
+<p>The element-scoped keyword all by its lonesome replaces auto (which is shorthand for the element-scoped property-index-scoped properties). That drops the property/index part, so every call on the same element now shares one roll, and each card gets its own roll.</p>
+<p>Or maybe a better way of saying it is that each .card gets its own roll and spits out a differently sized square.</p>
+<p>Wait, what?! Squares?! Those aren’t rectangles! The .cards are indeed different sizes, but they’re perfectly square, too. There’s no hidden name here. The browser builds a cache name from four slots:</p>
+<p>With element-scoped alone, the first two slots are null, so width and height produce the same cache name on a given card. That means one roll per card, applied to both. Imagine something like this:</p>
+<p>…where the two nulls match on the same element share the same roll. And each .card is still its own randomly-generated square size because they are element-scoped. The same roll for each property. A separate roll for each element.</p>
+<p>You might think (as I did) that we can make ALL THE THINGS square leaving element-scoped out of the mix:</p>
+<p>But that’s not technically correct. If you leave the keyword out, you get auto, which again, is element-scoped property-index-scoped. Width and height get separate rolls, and so does every card. That’s the rectangle behavior from the start of the article.</p>
+<p>And we’re back to random rectangles just like the default usage: one roll for each property per .card element on the page. The end is the beginning is the end.</p>
+<p>So, how do we get perfect equally-sized squares for all of the cards? As in “One Roll to Rule Them ALL”?</p>
+<p>I mean, we could simply make one roll for the width property property-index-scoped, slap aspect-ratio on there and call it a day, right?</p>
+<p>That absolutely works and it’s the right approach. But ignoring that for the sake of explanation, let’s say we really, really want to go all-in on an all-random approach. We can certainly do that relying on a named cache-key:</p>
+<p>Two approaches, same result. But aspect-ratio is clearly easier to read and write.</p>
+<p>OK, back to rectangles. The property-scoped keyword gives us random rectangular dimensions that are shared with all other .card components:</p>
+<p>It’s a little confusing to me when to use dashed-idents. I thought the idents were about differencing scoped properties, but it turns out they are more about sharing scoped properties between components. Let’s dig in that because it’s wild.</p>
+<p>Why on earth would you use dashed-idents at all? It makes sense when we’re dealing with a more complicated example where perhaps multiple components share the same randomly-generated value. Like, maybe we have a .banner component where we want to re-use the --width. In this case, the dashed-ident acts as a namespace to share (cache) the same value with other components:</p>
+<p>I’m going to muddy the water here because each random() property-scoped adds the property name to the cache name. Huh?</p>
+<p>It helps to look at a slightly different example where all random() instances have the same dashed-ident (--size):</p>
+<p>Behind the scenes, the CSS looks more like this:</p>
+<p>…where ua-* is a <random-ua-ident> auto-generated by the browser (i.e., user agent, hence “ua“) based on the property it’s linked to (e.g., width). We don’t write those, the browser does. Now we can have random property values on the same element but share those values between matching elements and components, even with the same ident!</p>
+<p>And notice that the random ranges are the same in each component. The ranges can differ. The dashed-ident is what carries over, meaning the roll carries over to other components with that same name.</p>
+<p>We’ll poke at why that happens in the next section.</p>
+<p>The ident can still be useful because, with property-scoped, each component width and height get separate rolls even though they share an ident.</p>
+<p>At least, I think that’s helpful where idents could clash?</p>
+<p>Un-scope the property and we get the same roll per property per matching element and component. In this example, we get consistently sized squares.</p>
+<p>Another way to RULE THEM ALL! The only difference from the earlier consistent square example is that we’ve supplied a different component with the same ident to share the random values.</p>
+<p>You might think (again, as I did) that all random ranges have to be the same to share a roll just like that last example. Wrong! They still share the same roll, but what the dice rolls is relative to the range.</p>
+<p>In other words, a roll is not returning an exact size, like 200px, but a base value between 0 and 1 instead, like 0.5.</p>
+<p>Let’s say we do indeed roll a 0.5. Here’s how that evaluates for each range:</p>
+<p>All component property random() calls with matching --size scale their ranges by the same roll.</p>
+<p>I know, confusing. I’m still wrapping my head around all this, too. But it gets clearer once you understand that random() returns two values — one between the range and a base value between 0 and 1 — and then grok the arithmetic.</p>
+<p>The evaluation semantics of custom properties can make random functions act a little unpredictably if you’re not careful.</p>
+<p>The big gotcha? I think it’s that random() isn’t evaluated on the variable itself, but where var() is used. In other words, the width and height will come out to different random values. It’s like two rolls, one for each property.</p>
+<p>Let’s look at other scenarios building off the spec’s example.</p>
+<p>I guess custom properties/variables are most useful where the same random range is reused. Or maybe when working with certain types of values in the range. Otherwise, it just makes things less readable.</p>
+<p>I’m going to stop things here. There are more nuances for sure (like we didn’t really get into the fixed keyword). I just find it useful to write this stuff down. And then re-write it. And re-write it. And…</p>
+<p>No go read Mat’s article over at Piccalilli!</p>
+<p>Your email address will not be published. Required fields are marked *</p>
+<p>Save my name, email, and website in this browser for the next time I comment.</p>
+<p>Notify me of follow-up comments by email.</p>
+<p>Join our community of front-end nerds! You'll get into the Discord server and member-only perks and free swag.</p>
+<p>Sign up to get front-end roundups, browser updates, and exclusive content sent to your inbox bi-weekly.</p>
+<p>Get your t-shirts, prints, stickers, and yes, even mousepads at the brand-spankin' new CSS-Tricks store, now open.</p>
+<p>CSS-Tricks is powered by a small team of real-life humans.</p>
+<p>Handwritten. Twice a month. No spam. See past issues →</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://www.sitepoint.com/react-setstate-same-value-re-render-bailout/?utm_source=rss" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://css-tricks.com/css-random-cache/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

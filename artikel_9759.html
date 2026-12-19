@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Why Untrained Neural Networks Favor One Class Even on Balanced Data</title>
+    <title>New Row Violates Row-Level Security Policy: Supabase Fix</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9759.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,18 +15,55 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Why Untrained Neural Networks Favor One Class Even on Balanced Data</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-18</p>
+        <h1>New Row Violates Row-Level Security Policy: Supabase Fix</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-19</p>
         
         <div class="article-body">
+            <img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fgk5477l9ceyqbj2xxhwm.png" alt="New Row Violates Row-Level Security Policy: Supabase Fix" style="max-width:100%; height:auto; border-radius:8px;">
             
-            
-            
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fgk5477l9ceyqbj2xxhwm.png" alt="New Row Violates Row-Level Security Policy: Supabase Fix" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p><p>ReLU, max pooling, and norm placement set how biased a fresh model is, and the edge-of-chaos initializations that train best sit inside biased phases.</p>
-<p>The post <a href="https://towardsdatascience.com/why-untrained-neural-networks-favor-one-class-even-on-balanced-data/">Why Untrained Neural Networks Favor One Class Even on Balanced Data</a> appeared first on <a href="https://towardsdatascience.com">Towards Data Science</a>.</p></p>
+                <p>Posted on Dec 19
+•
+Originally published at tryrelia.com</p>
+<p>I'm building Relia, a monitoring agent for small teams without an SRE. This guide was first published on the Relia blog.</p>
+<p>"new row violates row-level security policy" (Postgres code 42501, HTTP 403) means Supabase Row Level Security refused your insert, update or upload. Either the table has RLS on and no INSERT policy, or a policy exists but the row you wrote fails its WITH CHECK condition. Fix it by adding the right policy for the right role, and make sure the row carries the values the policy checks, usually user_id = auth.uid(). Do not turn RLS off to make it go away.</p>
+<p>The error shows up in several forms: new row violates row-level security policy for table "profiles", the same message on a Storage upload, and permission denied for table. They look alike but have different causes. The steps below go in the order that finds the cause fastest.</p>
+<p>With RLS enabled, Postgres denies every write unless a policy allows it. An INSERT policy uses a WITH CHECK expression, and Postgres tests each new row against it. If the test is false, or there is no policy for that command and role, you get this error.</p>
+<p>Reads behave differently. A blocked select returns an empty array and no error. That case is covered in the Supabase RLS debugging guide. This post is about writes, which do fail loudly.</p>
+<p>The error body from the Supabase client looks like this:</p>
+<p>Start by seeing what Postgres sees. Replace profiles with your table.</p>
+<p>Look at the cmd column. A policy for SELECT does nothing for an insert. If no row has cmd of INSERT or ALL, that is your cause. Policies are covered in the official Row Level Security guide.</p>
+<p>Relia tells you within minutes when something like this breaks: what failed, which customers it hit, and the fix down to the line. Then it checks your fix worked.</p>
+<p>npx relia-sdk@latest init or the Supabase setup guide</p>
+<p>Start free, 14 days of Pro · See how Relia works →</p>
+<p>The most common fix is a policy that lets a signed-in user insert rows they own:</p>
+<p>Two details matter. The to authenticated part limits the policy to signed-in users. And (select auth.uid()) is wrapped in a subselect so Postgres evaluates it once per statement instead of once per row, which Supabase recommends for performance.</p>
+<p>A policy can exist and still fail, because the row you send does not satisfy it. Typical mismatches:</p>
+<p>The cleanest fix is to let the database fill the owner column, so the client cannot get it wrong:</p>
+<p>Then your insert only sends the fields the user typed:</p>
+<p>If auth.uid() is null, every auth.uid() = user_id check fails. This is the usual reason a write works on your laptop and fails in production. Server code often builds the client with only the anon key, so the request has no session and runs as anon, while your policy says to authenticated.</p>
+<p>You can test a policy as a user directly in SQL. Use a real user ID from auth.users:</p>
+<p>If this works but your app fails, the app is not sending the session you think it is.</p>
+<p>This one surprises people. Supabase returns the new row when you chain .select() after an insert, and an upsert reads the row to decide between insert and update. Postgres then also checks your SELECT policy. With an INSERT policy of with check (true) and no SELECT policy, the insert still fails with the same 42501 message.</p>
+<p>Either add a SELECT policy such as using ((select auth.uid()) = user_id), or drop .select() if you do not need the row back. For upserts, the user needs INSERT, SELECT and UPDATE policies.</p>
+<p>Storage files are rows in storage.objects, so an upload that fails with this error is an RLS refusal on that table. You need an INSERT policy scoped to the bucket:</p>
+<p>With this policy, uploads must go to a path that starts with the user's ID, such as <user-id>/avatar.png. Uploading with upsert: true also needs SELECT and UPDATE policies. See Supabase's Storage access control guide for the helper functions.</p>
+<p>If the message says permission denied for table profiles and not new row violates row-level security policy, RLS is not the cause. The role lacks a table privilege. Postgres checks privileges before it looks at policies. Tables created in the dashboard get the right grants by default. Tables created through some migration tools may not.</p>
+<p>Both errors use code 42501, so check the message text, not only the code.</p>
+<p>The service_role key bypasses RLS, so using it makes the error disappear. It also removes the protection. Never put it in browser code or in a NEXT_PUBLIC_ variable. Use it only in trusted server code, such as a webhook handler, and check authorization yourself before every write. Turning RLS off on the table has the same effect for anyone who holds your public anon key.</p>
+<p>This error is easy to miss in production because the user only sees a form that does not save. In Relia, a run of 42501 refusals shows up as one incident in plain words, with the table name, the first time it happened and which users hit it. It also shows the failing request, so you can tell a missing policy from a missing session. After you ship the policy, Relia checks whether the refusals stopped. The Supabase connection reads failed requests and RLS refusals per table. Setup steps are in the Supabase setup guide. If you already use Sentry for exceptions, see how the two compare.</p>
+<p>It is "insufficient privilege". With a message about a new row, it means no RLS policy allowed the write. With "permission denied for table", it means the role lacks a table grant.</p>
+<p>Usually the new row fails the WITH CHECK, for example a null user_id. Or you chained .select() or used upsert and have no matching SELECT policy.</p>
+<p>The SQL editor runs with a privileged role that bypasses RLS. Your app runs as anon or authenticated, so the policies apply.</p>
+<p>Uploads insert a row into storage.objects, so you need an INSERT policy for that bucket. Upserts also need SELECT and UPDATE policies.</p>
+<p>No. Anyone with your public anon key could then read and write the table. Add the correct policy instead.</p>
+<p>DEV Community — A space to discuss and keep up software development and manage your software career</p>
+<p>Built on Forem — the open source software that powers DEV and other inclusive communities.</p>
+<p>Made with love and Ruby on Rails. DEV Community © 2016 - 2026.</p>
+<p>We're a place where coders share, stay up-to-date and grow their careers.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://towardsdatascience.com/why-untrained-neural-networks-favor-one-class-even-on-balanced-data/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://dev.to/try_relia/new-row-violates-row-level-security-policy-supabase-fix-3001" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

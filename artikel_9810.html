@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>180B Parameters, 32GB of RAM: Pushing MoE Inference to the Limit with Transformers</title>
+    <title>Attackers Used Optimizely to A/B Test Malware on Top Websites</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9810.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,176 +15,77 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>180B Parameters, 32GB of RAM: Pushing MoE Inference to the Limit with Transformers</h1>
-        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-18</p>
+        <h1>Attackers Used Optimizely to A/B Test Malware on Top Websites</h1>
+        <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-19</p>
         
         <div class="article-body">
-            <img src="https://huggingface.co/blog/assets/moe-expert-streaming/thumbnail.png" alt="180B Parameters, 32GB of RAM: Pushing MoE Inference to the Limit with Transformers" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://huggingface.co/blog/assets/moe-expert-streaming/thumbnail.png" alt="180B Parameters, 32GB of RAM: Pushing MoE Inference to the Limit with Transformers" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            
+            
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Streaming MoE experts directly from SSD gets within 6% of Strata on token generation.</p>
-<p>I've been trying to rely less on online models and run bigger ones locally.
-At home I have a PC with two RTX 4090s (let's call it Orthrus - the two-headed hound
-of Greek mythology), and for work I have a MacBook M5 with 32G of unified memory.</p>
-<p>Orthrus runs on Windows 11, because my kids play games all the time. I had a
-dual boot with Ubuntu, but their games ended up taking most of the two
-terabytes of disk.</p>
-<p>I am also a huge fan of RMD (rooms moving development): one hour in the kitchen
-sipping my coffee, two hours at my office desk, then the sofa. A fixed desktop
-tower is not for me.</p>
-<p>My first experiment was to run Qwen 3.8 27B with llama.app on Orthrus and use
-it from my laptop through pi. That model does the coding tasks, an online
-model like Opus does the orchestration, and the second RTX runs a FIM model for
-auto-completion in Neovim.</p>
-<p>When I talked about this on social networks, I got very strong feedback: use
-Strata with Qwen3.8-Flash-Next.</p>
-<p>Strata is an inference engine for MoE models like Qwen. Only the hot experts
-stay in VRAM, the rest goes to RAM, or even to disk. Experts are 90%+ of a MoE
-model's weights, so a 180B model like this one can run on a GPU with much less
-memory. Like my RTX 4090!</p>
-<p>It works on a laptop too, and I stumbled on
-this blog post doing
-exactly that: Qwen3.8-Flash-Next on a 32 GB Mac M4, faster than llama.cpp, at
-13.5 tok/s.</p>
-<p>That's too slow for how I use coding agents, but it's an interesting itch to
-scratch. A whole range of MoE models don't fit in a MacBook's unified memory and
-could run at a decent speed.</p>
-<p>Before committing to Strata, I looked at what llama.cpp, vLLM and Transformers
-do when a MoE model doesn't fit. Three questions matter: where do the experts
-live, where does the expert matmul run, and what moves on each token?</p>
-<p>llama.cpp maps the GGUF file with mmap and can keep the experts on the
-CPU (--cpu-moe, --n-cpu-moe N, -ot "exps=CPU", or --fit on to pick for
-you). Those experts are also computed on the CPU, so only the activations
-cross PCIe, never the weights. Great when the experts fit in RAM. When they
-don't, the page cache thrashes. A GPU expert cache (--moe-cache-mib) just
-landed, but it fragments the graph (2 splits per token become 50) and loses
-~10% even when everything fits.</p>
-<p>vLLM's --cpu-offload-gb N puts N GB of weights in pinned RAM, and kernels
-read them in place over PCIe. For a MoE layer, that's only the routed experts,
-but nothing is cached: a hot expert crosses PCIe again on every token, and
-there's no disk tier. By default the offloaded weights include dense layers,
-read on every token; --cpu-offload-params experts keeps it to the experts. That fits vLLM's big
-batches, which touch almost every expert anyway, less so one user on one GPU.</p>
-<p>Transformers offloads through Accelerate (device_map="auto",
-offload_folder), one module at a time: hooks copy its weights to the GPU
-before forward. For a MoE, that module is a layer's whole expert bank, so
-every token copies every expert of every offloaded layer to use 8 or 10 of them.
-No cache, no notion of routing. And on a Mac, CPU and GPU share the same memory,
-so "offload to CPU" frees nothing.</p>
-<p>I ran all of them on Qwen3.6-35B-A3B on one A10G (24 GB), with plenty of RAM,
-and Harry Mellor reran vLLM with better flags:</p>
-<p>Offloading only the experts doubles vLLM's speed, and FP8 helps on top (half
-the bytes per expert, more of the model on the GPU). vLLM's other offload
-backend, which copies groups of layers ahead of time, ran under 1 tok/s.</p>
-<p>If the experts fit in RAM, llama.cpp is hard to beat. If they don't, you have to
-stream only what the router picks, through a bounded cache, fast enough that the
-SSD is the bottleneck and not Python, ideally reusing the model's fast expert
-kernels. That's Qwen3.8-Flash-Next on a 32 GB Mac, and Transformers couldn't do
-it out of the box.</p>
-<p>Strata was already too slow for me on the laptop, and Transformers was not going
-to beat it anytime soon. But the Accelerate path was so far off that I wanted to
-try fixing offloading in Transformers itself, with the big model on my laptop as
-the target, knowing it would probably stay too slow for how I work.</p>
-<p>All of the code was built with AI: the Transformers PR, the model-specific
-package and the Metal kernels. My part was choosing what to try, reading the
-profiles, and deciding what to keep. Everything is in a Space:
-tarekziade/moe-expert-streaming.</p>
-<p>I started with OLMoE-1B-7B, which fits in memory, so I could compare every token
-with vanilla Transformers.</p>
-<p>First version: experts on disk, an LRU cache on the device, and a Python loop
-running one expert at a time. With every expert already cached, it did 10.1
-tok/s. Vanilla did ~32. The I/O was fine, my loop was not: vanilla uses
-grouped_mm, which runs all the experts of a layer in one kernel.</p>
-<p>The fix, and the key idea of this project, was to turn the cache into a slot
-pool: one preallocated device tensor shared by all layers, plus a per-layer
-table from expert id to slot. Remap the router's expert ids to slots and the
-pool looks like a regular expert bank, so grouped_mm runs on it as is. No
-custom expert matmul needed. That got it to 34.6 tok/s, against 38.1 for
-vanilla.</p>
-<p>I then turned the standalone loader into an option of from_pretrained, in
-huggingface/transformers#50717.
-To try it, install Transformers from that PR:</p>
-<p>Then, moving from OLMoE to the real target, Qwen3.8-Flash-Next:</p>
-<p>That repo
-holds the output of the project's
-conversion script:
-the dense weights, the experts quantized to 3 bits, and the n-gram table.</p>
-<p>Experts mapped to "disk" go through the streaming path instead of Accelerate's
-offload: the loader skips their tensors and MoE layers switch to an offloaded
-implementation. Misses are read by 8 I/O threads, one contiguous read per
-expert. The next two layers' routers run early on the current hidden states to
-guess which experts to prefetch. Experts can be quantized offline so reads are
-smaller. It works for MoE models with the standard experts layout.</p>
-<p>The API is still being discussed with the Transformers maintainers. The
-device_map form came out of that, and quantized experts will probably go
-through the per-layer quantization plan of
-#50245 rather than
-their own option.</p>
-<p>Qwen3.8-Flash-Next has 48 layers of 512 experts (10 active), 121 GB in FP8.
-Streaming them isn't enough: there's also a 51 GB n-gram embedding
-table that needs its own disk path. So:</p>
-<p>The conversion takes ~5 hours. After loading, it uses ~18 GiB, and a 6K prompt
-peaks at 25.4 GiB. That's about the limit: I have to close the browser, or macOS
-starts swapping.</p>
-<p>The model-specific bits (the n-gram table, Metal kernels) live in a small
-package, moe-expert-streaming,
-on top of the PR. The first version ran at about 10 tok/s.</p>
-<p>Then I installed Strata on the same M5, with the same prompts:</p>
-<p>Strata 0.1.60 used IQ3_XXS experts. Both ran greedy, with thinking, MTP and
-speculative drafts off, and 1,024-token prefill chunks. The full setup and raw
-results are on the Space's
-details page.</p>
-<p>I also tried vllm-metal, vLLM on
-Apple GPUs through MLX, which recently got expert offloading. It streams the
-routed experts from an MLX checkpoint through a bounded cache, like this
-project. But it can't run Qwen3.8-Flash-Next on 32 GB, for the n-gram reason
-above: only the experts are streamed, and the n-gram tables stay in memory.
-That's 32 GB in the MLX checkpoints on the Hub, before the ~5 GB of dense layers and any expert cache.</p>
-<p>Most of the time wasn't spent on experts. Here's what helped:</p>
-<p>Here's one MoE layer for one token, as it runs now:</p>
-<p>These are the final results after these optimizations on the same M5 with the same prompts:</p>
-<p>That's about 6% behind Strata on short decode, with slightly faster prefill,
-all through Transformers.</p>
-<p>Most of what's left is host round trips, ~10 ms per token. Waking up after a
-sync is only ~1 ms of that. The rest is the GPU running dry while Python queues
-the next layer. Strata queues the whole token's work up front, and the GPU waits
-on a Metal shared event at each layer while the host reads experts. PyTorch
-doesn't expose that. I tried to fake it with a kernel spinning on a flag the CPU
-writes, and the GPU took anywhere from a second to never to see the write. The
-real fix would be a native op on PyTorch's MPS stream, with a risk of hangs, so
-I haven't built it.</p>
-<p>It runs at ~14 tok/s, close to Strata, and it's still too slow for how I use
-coding agents. Orthrus keeps doing the real work.</p>
-<p>Transformers didn't beat Strata, and closing the last ~6% would take deeper
-changes in the stack, starting with control over that per-layer sync, which
-PyTorch doesn't give you today. The interesting part is how it got that
-close: streaming only the routed experts, a bounded cache that grouped_mm runs
-on as is, and a few targeted Metal kernels. There's no C++ extension in the
-project: just Python, Metal kernels compiled at runtime with
-torch.mps.compile_shader, and prebuilt kernels from the Hub.
-All the Metal kernels written for this experiment are now
-published on the Hub,
-and the project loads them from there.</p>
-<p>Beating Strata was never the only goal, though. Building this was a great way
-to learn how MoEs and LLMs work from a systems perspective: how sparse the
-routing really is, how much an expert cache buys you, where memory bandwidth
-goes per token, and how much time the host and the GPU spend waiting on each
-other. Transformers makes all of that easy to poke at, one module at a time.</p>
-<p>The generic expert streaming implementation is in
-huggingface/transformers#50717,
-and the benchmarks are in the Space.
-Feedback on the approach and the API is welcome.</p>
-<p>Thanks to Pedro, Lysandre and Arthur for their excellent feedback, and to Harry
-for helping test vLLM.</p>
-<p>Finally, thanks to Niko Veit for Strata.
-Strata set the bar for what's possible with expert streaming on consumer
-hardware, and having those numbers to chase is what pushed this work as far as
-it went.</p>
-<p>Generate text with Qwen3.8 using streamed experts</p>
-<p>Generate text with Qwen3.8 using streamed experts</p>
+                <p>At least 178 top web destinations unwittingly served a variety of malware exploits against visitors over the past 24 hours thanks to a security vulnerability involving Optimizely, a company that helps websites customize user experiences and test out new features. Experts say the incident, which saw data-stealing malicious software silently injected into sites like the BBC, CNN, Equifax, Ledger and Zoom, was exacerbated by the reality that few popular websites enforce strict rules on the sources of third-party content.</p>
+<p>The Zoom.com homepage loading the malicious JavaScript file from Optimizely. Image: blog.report-uri.com. Click to enlarge.</p>
+<p>Helme noted the affected websites also served exploit code custom made to attack known vulnerabilities in older Apple iPhone and iPad devices. Known by such names as “DarkSword” and “Coruna,” these are zero-click exploit kits that chain together a half-dozen security holes to seize complete control over outdated devices and extract data.</p>
+<p>“The important lesson here is that trusted JavaScript doesn’t always remain trustworthy,” Helme wrote. “A website can be compromised through a third-party dependency without its own code or infrastructure ever being breached.”</p>
+<p>Contacted for comment, Optimizely said that on November 16, 2026 it “identified a security incident in which an unauthorized party exploited a vulnerability in the Optimizely Experimentation to add malicious JavaScript to some customer projects.”</p>
+<p>“We acted swiftly to contain the incident and have fully remediated the identified vulnerability,” reads a written statement shared by Optimizely. “These measures included blocking access to the vulnerable path, deploying a fix, removing the injected code from affected projects, ending active sessions, revoking tokens, and resetting access for affected user accounts. We have also implemented additional protections to prevent malicious code from being delivered in Cloudflare. While the incident has been fully remediated, we are working with third-party experts on a comprehensive investigation.”</p>
+<p>Many top web properties no longer fully display content unless visitors agree to let often dozens of third parties serve JavaScript, a powerful web scripting language that enables interactive content. JavaScript code is run on the user’s device, and it can read information displayed in the user’s browser and even modify a website’s appearance or content.</p>
+<p>One reason JavaScript is so heavily used is that it enables fairly precise browser fingerprinting and other ways of tracking visitors and clicks. According to the 2025 Web Almanac by HTTP Archive, the median homepage loads at least 22 JavaScript files. But as the incident with Optimizely shows, a compromise at a third-party vendor’s website can quickly snowball into a supply chain attack against downstream websites that end up serving visitors tampered and malicious JavaScript files.</p>
+<p>Zach Edwards is a researcher at Infoblox and the co-founder of the ad-tracking service DecryptAds. Edwards said Optimizely is a vendor which often collects data outside of consent flows, with their JavaScript snippets being embedded as close to the top of the page as possible to ensure that it’s one of the first things to render, which is important since the product is primarily built for A/B testing.</p>
+<p>“So to make the product work as expected, this code is setup to fire immediately on-page load, and not restrict rendering behind a consent dialog box,” he said. “This means that this supply chain attack didn’t require any clicking or consent to trigger — most of the impacted clients would immediately serve up the payload as soon as someone loaded the page, further increasing risks from this type of JavaScript snippet being compromised.”</p>
+<p>Websites can minimize the chances that a breach at a third-party content provider spirals into a supply chain attack by taking full advantage of “Content Security Policies” or CSPs, which specify the domain names that are allowed to serve third-party content. But Edwards said most websites — apart from perhaps the largest e-commerce, social media and financial platforms — don’t even bother with CSPs, or else tend to leave them overly permissive for marketing reasons.</p>
+<p>“With literally all websites which embed 3rd party JavaScript resources, if you don’t have a content security policy then if any of those partners get compromised, new domains can be injected into your website via JavaScript which won’t be stopped,” he said. “We’re in the age of JavaScript supply chain attacks and yet almost no one is talking about why content security policies were invented and how this is largely the solution for operators, even though it’s not always simple to get it initially deployed.”</p>
+<p>How broadly deployed were CSPs at the websites impacted by the Optimizely attack? According to Report URI, 68 of the sites had no CSP at all, while 50 of them had a CSP that still allowed the malware payload and the data theft. The company found only 24 of the affected sites (15 percent) had CSPs that fully blocked the malicious payload.</p>
+<p>The overall deployment of CSPs across the Web’s busiest sites is somewhat lower — about 10 percent — according to Helme’s site crawler.ninja, which scans the top million websites daily for security issues. Helme said he hopes this incident will encourage more sites to adopt effective CSPs, noting that it could have been far worse: By Report URI’s estimates, the purveyors of this malware attack managed to steal only around $7,500 worth of virtual currency from affected users, as well as an unknown number of payment card records.</p>
+<p>Helme said he often compares the current widespread lack of CSPs to the Wild West.</p>
+<p>“Organizations are running all this code, but they don’t know what it’s doing,” Helme said in an interview with KrebsOnSecurity. “This is why we keep seeing such large scale breaches in places [where] there are no checks and rules in place on the code we’re running, so this was kind of inevitable. Once an attacker gets to the point of running code on your site, the question is what do they want to do with that and can they write the script to do it. Now with AI that’s not a problem anymore.”</p>
+<p>Happily, modern ad blocking software can handily block most third-party JavaScript requests. Ten years ago, the standard security advice for end users was to install antivirus and enable a firewall. These days, your ad/script blocker is your firewall. We explored several options and approaches to blocking ads in our August 2026 story, Who’s Tracking You?</p>
+<p>Update, Nov. 18, 7:06 a.m.: Optimizely has published a report (PDF) on its initial findings about the attack.</p>
+<p>This entry was posted on Tuesday 17th of November 2026 09:52 PM</p>
+<p>Using an A/B testing platform as the delivery mechanism is a genuinely uncomfortable escalation: the tool that decides which visitors see which experience was never modeled as a malware distribution channel, so none of the usual detections fire. The operational discipline angle is what stands out – attackers versioning and measuring payloads like product features means defenders need the same rigor about what their third-party tags are allowed to change. Supply-chain reviews for marketing stacks rarely get the scrutiny payments or auth integrations do; this will change that.</p>
+<p>“exacerbated by the reality that few popular websites enforce strict rules on the sources of third-party content.”</p>
+<p>bleepingcomputer dot com/news/security/1password-customer-data-stolen-after-employee-github-account-breach/</p>
+<p>Where are the screaming fanboys?  I want scalps.</p>
+<p>How can  one tell if this incident affected them?</p>
+<p>Great. I went to Drudgereport.com the last few days and did get one of those crazy warning messages that take over the whole screen. I just immediately shut the window down.  This was on Firefox on android.</p>
+<p>What is the hapless end user supposed to do about this?</p>
+<p>So is this why every company online has gone down in the past week, or is the US under attack from something else?
+Because the lies that I see on TV are outrageous. “Routine Maintenance” “Routers” etc
+Two issues could be coincidence, but all of these?
+Do you know what the odds are for MS, Gmail, Banks, FAA, Intuit, AWS, Apple, going down in the same week?
+And we are being told it is NOT AN ATTACK? WTF.
+Reporting is dead!</p>
+<p>So is this why every company online has gone down in the past week, or is the US under attack from something else?
+Because the lies that I see on TV are outrageous. “Routine Maintenance” “Routers” etc
+Two issues could be coincidence, but all of these?
+Do you know what the odds are for MS, Gmail, Banks, FAA, Intuit, AWS, Apple, going down in the same week?
+And we are being told it is NOT AN ATTACK? WTF.
+Reporting is dead!</p>
+<p>AI will kill the software business in a good way by democratizing it. I don’t need Adobe. I can have AI create my own PDF reader/editor with the features I want. Not all the glitz Adobe charges me hundreds of dollars a year for, features I don’t want and don’t use. As entire Adobe suite is cloned online for FREE! Microsoft just discontinued Publisher. So, I had ChatGPT create a clone of Publisher with the features I want. I am cancelling my subscription to Microsoft Office and using open source programs. Free Free at last…</p>
+<p>This is why I have the noScript add-on to Firefox. I, and only I, get to choose what third-party link to allow.</p>
+<p>But this is where we are: the Web, which was intended to let users share information, and for the sharee to display it in any way *they* want to see it in, to now, when it’s a marketing platform, with mis-targeted marketing, and almost nothing that’s not trying to sell you something.</p>
+<p>I look forward to ’29, with a Democratic administration, and QUALIFIED Cabinet members, so I can, for example, report all the false medical advice ads on youtube. (sorry, there is, in fact, diabetes in Israel, etc, etc.)</p>
+<p>CSP is still a bit flawed, but is probably the best defense we have against XSS (cross-site script injections).  However, having CSP rules in place, would not have prevented this at all since this was a supply chain attack on a trusted provider.  Even if they hosted the 3rd party scripts themselves, the downloaded script would have contained the malware.  Once that’s running, game is over…. they’d just make simple requests to the malicious domain with the stolen information.  The end-user would need to have something in place that prevented the outgoing traffic.  Making this situation worse, is that many sites (due to incompetence) will put in CORS rules that effectively wildcard allowed origins. (a different attack, but one where you’d be able to make cross-site requests from a scam site with the user’s credentials)  Unfortunately, AI supplies a lot of people with code that has these vulnerabilities already baked in… garbage in, garbage out…</p>
+<p>My understanding is that this attack directed the JavaScript to download malware from several domains that were definitely not Optimizely domains, and very much would be caught by a competently implemented CSP.</p>
+<p>CSP headers would have stopped that attack, but only if using Optimizely didn’t already require setting ‘strict-dynamic’, which requires nonces/hashes instead (those aren’t really foolproof… once they are able to inject a script they can steal those too)  But let’s say the CSP headers stopped the attack, the attackers could still fallback to the initial injected code.  The attacker would only lose the ability to dynamically update things.  (it’d force them to update from the already compromised supplier…)</p>
+<p>The problem is these sites uses those stupid content delivery networks and if you block them then you do not get the body of the site.  As a security person this leads to a problem when trying to provide access for people in your organization.  How can I provide you access to a site where i know these cdns are in place but you have to have it in order to do your job?</p>
+<p>The line that stuck with me was Scott Helme’s point that trusted JavaScript doesn’t always remain trustworthy — a site can be compromised through a third-party dependency without its own code being at fault. That is exactly why I have become sceptical of keeping my most sensitive secrets inside the browser at all, even in a well-regarded password manager. If a trusted script can be swapped for a malicious one, the safest place for a seed phrase or a master password is somewhere no web page, extension or third-party script can reach. That thinking is why, as the developer of GhostCore, I built it as a fully offline iOS vault for seed phrases, passwords, cards and offline 2FA, with no cloud sync and no network access for the vault itself. CSPs and script blockers help a lot, as this article shows, but for the credentials that would be catastrophic to lose, removing them from the browser entirely feels like the more durable fix.</p>
+<p>And it will be specifically targeted when it becomes used by N% of possibly money-having users.
+Are you actually advertising here?</p>
+<p>This is precisely why several requirements were added to the PCI DSS (Payment Card Industry Data Security Standard) v 4.0 to make developers and deployers of payment pages inventory and authorize all the scripts that appear on the page, plus prevention of executing any authorized scripts. If payment card data was stolen, those authorizations are not occurring. PCI DSS Compliance is at risk for any  of the sites that are not tracking this adequately. I’d strongly advise QSAs to investigate even more thoroughly exactly how this supply chain is monitiored and controlled.</p>
+<p>And since EVERY PIC Compliant site now knows that this is a possibility, if I were still a QSA, I’d be asking in the next assessment for evidence of the Incident Response plan having been activated to ensure that no such breach had occurred on my assessed entity’s site, or the steps taken by the site to further stengthen their solution. IMHO there is no excuse for not having initiated an IRP by now.</p>
+<p>It is a lot of work to use 3 browsers (Firefox, Mullvad, Tor), choose different VPNs and nodes and filter options, run them with multiple profiles, in different firejail options, on a machine with strict firewall settings, and in RAM to insure they are ephemeral. Eventually the Internet will be too much trouble.</p>
+<p>I already spend more time thinking of ways to limit the damage than actually using the web. Now I’m off to figure out how to protect my brain…</p>
+<p>Me and my family received a letter by multiple parties including Blue Cross Blue Shield IL, Marketplace/Get Covered Illinois, Multiple Insurance orgs/IL, NY Mellon, Equifax, TransUnion, Conduent, Kelly Services, Landmark Admin, and multiple others in Central Illinois impacted by major breaches of data of all types.  The admin and process is very poor and poorly administrated for consumers and employees and ex employees whose data was used and misused including identity theft.  Third parties admin this stuff as well as a huge party in the data aggregation, use, replication and breaches (of data all types).   Even security tools and managed services like Cloudfare have had major issues.  Portals used by clients and third parties and their platforms and implementation problems were never handled right.  Cyber insurance was a grift and catch all apparently while consumers get the shaft.</p>
+<p>I no longer have the letters sent to me and your process is forcing the id on the letters even to submit my claim.</p>
+<p>The workflow and process is not good and very cumbersome for users and multiple citizens in Illinois who are entitled to part of the settlements and had identity theft as a result and other very time consuming issues because of it.</p>
+<p>Who is handling this and those who don’t have the “id” on the letters?</p>
+<p>People are surprised by this but the growing number of vulnerabilities over the past year have been crazy. AI has shown that it just gets better and better at finding and exploiting these vulnerabilities.</p>
+<p>From Mythos at the beginning of the year being the scary held behind bars AI to Artex coming alive mid summer and exploiting everything it can.</p>
+<p>The time to panic and fix was over months ago. This will probably get worse before the new year.</p>
+<p>The median homepage loading at least 22 JavaScript files puts this in perspective: every marketing tag and A/B testing script is also part of the site’s attack surface. A Content Security Policy will not fix a compromised vendor, but the finding that only 15 percent of affected sites had CSPs that fully blocked the theft shows how much damage a strict allowlist can prevent. For web teams, auditing third-party scripts should sit alongside design and conversion work, not after it.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://huggingface.co/blog/moe-expert-streaming" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://krebsonsecurity.com/2026/11/attackers-used-optimizely-to-a-b-test-malware-on-top-websites/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
