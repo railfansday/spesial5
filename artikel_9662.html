@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Men And Women Have Different Emotional Strengths — And The Gap Is Changing (M)</title>
+    <title>Ten thousand jobs at once, and why throughput was never the problem</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9662.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,24 +15,41 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Men And Women Have Different Emotional Strengths — And The Gap Is Changing (M)</h1>
+        <h1>Ten thousand jobs at once, and why throughput was never the problem</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-19</p>
         
         <div class="article-body">
-            <img src="https://www.spring.org.uk/images/man_woman-1.jpg" alt="Men And Women Have Different Emotional Strengths — And The Gap Is Changing (M)" style="max-width:100%; height:auto; border-radius:8px;">
+            <img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fd7giwzuf23i9coxv4rkb.png" alt="Ten thousand jobs at once, and why throughput was never the problem" style="max-width:100%; height:auto; border-radius:8px;">
             
-            <div style="text-align:center; margin-bottom:20px;"><img src="https://www.spring.org.uk/images/man_woman-1.jpg" alt="Men And Women Have Different Emotional Strengths — And The Gap Is Changing (M)" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fd7giwzuf23i9coxv4rkb.png" alt="Ten thousand jobs at once, and why throughput was never the problem" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>A huge analysis finds women have the emotional intelligence edge — but only for certain skills.</p>
-<p>A huge analysis finds women have the emotional intelligence edge — but only for certain skills.</p>
-<p>• Read members-only articles
-• Adverts removed
-• Cancel at any time
-• 14 day money-back guarantee for new members</p>
-<p>Psychologist, Jeremy Dean, PhD is the founder and author of PsyBlog. He holds a doctorate in psychology from University College London and two other advanced degrees in psychology. He has been writing about scientific research on PsyBlog since 2004.			
-				View all posts by Dr Jeremy Dean</p>
+                <p>A job in the service I owned was one asset, one provider, one time window. At peak there were about ten thousand of them in flight.</p>
+<p>The first version was wrong, and it took an incident for me to see why. The lesson wasn't really about Python. At that size you don't have a throughput problem. You have a flow-control problem, and flow has to be counted per dependency.</p>
+<p>We had a list of jobs and we had asyncio, so we did what the documentation tells you to do.</p>
+<p>Fifty jobs and it's fine. Ten thousand and it breaks in a few places at once.</p>
+<p>Every provider had its own budget. Ten upstream APIs, ten different rate limits, and a different idea of what a 429 meant in each one. A single gather treats all of that as one system. So when the tightest provider started pushing back, nothing slowed down except the part that needed to. The other nine thousand jobs kept going at everything else, and the throttled provider turned into a retry storm that never drained.</p>
+<p>The database was the quieter problem. A connection pool sized for an API service isn't sized for a batch job. Ours wasn't. If the pool holds twenty connections and you throw ten thousand queries at it, then 9,980 coroutines are parked on a queue with no depth limit and no metric. Nothing looks broken. Latency climbs, and then every timeout in the system fires in the same second, which on a dashboard reads as an outage rather than a backlog.</p>
+<p>Gather also builds all ten thousand coroutines, plus their payloads, before the first one finishes. Memory becomes a function of how much work you queued instead of how much work you can do.</p>
+<p>None of that shows up in a load test at small scale. Multiply the job count by a hundred and the failure changes shape instead of getting slower.</p>
+<p>We stopped thinking about the service's concurrency and started counting each dependency's concurrency instead.</p>
+<p>The first change was structural. A fixed number of workers pull from a bounded queue, so the queue depth becomes the pressure gauge. When it grows we're producing work faster than we can finish it, and we can say that before anything times out.</p>
+<p>The second was a limiter per provider. Each one got a semaphore sized to the limit we were actually allowed, plus a token bucket for the requests-per-second part. Two providers that tolerate completely different loads stop sharing a number.</p>
+<p>The third change was idempotency, and this is the one I'd do first if I were starting again. Every job carried a key built from the provider, the asset and the window. A unique constraint in Postgres meant a duplicate wrote once and returned quietly the second time.</p>
+<p>That mattered more than it sounds. Downstream of this service was a reconciliation pipeline serving more than 700 clients, and every duplicate or out-of-order write there became a support ticket that a person had to work through. Idempotency at the write was cheaper than a smarter reconciliation job.</p>
+<p>We also checkpointed the completed window, so a deploy resumed instead of replaying the batch.</p>
+<p>We used to watch requests per second. It looks good and tells you nothing.</p>
+<p>So we swapped it for queue depth as a percentage of capacity, sampled continuously, and per-provider error rate, because a service with one dead provider isn't healthy even when the total looks fine. Time to drain the queue after a burst, which is the number anyone outside the team actually cares about. And the count of duplicate writes the unique constraint rejected.</p>
+<p>That last one was the most useful and the least obvious. If it stays at zero forever, either retries never happen or the key is wrong.</p>
+<p>The second version was slower on paper. We capped concurrency well below what the machine could hold, so peak throughput dropped, and I had to explain that to someone who was looking at the old graph.</p>
+<p>Nobody complained once it was running. The thing that had been failing was the tail, not the average, and a lower average with a flat tail is what the reconciliation team wanted all along.</p>
+<p>Concurrency is a budget you spend per dependency. One number at the top of the service is a lie you tell yourself until the first provider throttles you.</p>
+<p>And put the idempotency key in before you need it. At-least-once delivery isn't something you fix at the queue. It's a property of the write, and it's easier to add on a quiet Tuesday than during an incident with the reconciliation team already on the call.</p>
+<p>DEV Community — A space to discuss and keep up software development and manage your software career</p>
+<p>Built on Forem — the open source software that powers DEV and other inclusive communities.</p>
+<p>Made with love and Ruby on Rails. DEV Community © 2016 - 2026.</p>
+<p>We're a place where coders share, stay up-to-date and grow their careers.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://www.spring.org.uk/2026/11/emotional-intelligence-men-women.php" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://dev.to/sagrawal486/ten-thousand-jobs-at-once-and-why-throughput-was-never-the-problem-p0c" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Cubicles</title>
+    <title>I turned my bank-statement PDF parser into a $9 local CLI + Make/n8n blueprints (and what it still gets wrong)</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_9701.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,24 +15,34 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>Cubicles</h1>
+        <h1>I turned my bank-statement PDF parser into a $9 local CLI + Make/n8n blueprints (and what it still gets wrong)</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-19</p>
         
         <div class="article-body">
+            <img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fd9dbhjxd3yc510djw81p.png" alt="I turned my bank-statement PDF parser into a $9 local CLI + Make/n8n blueprints (and what it still gets wrong)" style="max-width:100%; height:auto; border-radius:8px;">
             
-            
-            
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://media2.dev.to/dynamic/image/width=1200,height=627,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fd9dbhjxd3yc510djw81p.png" alt="I turned my bank-statement PDF parser into a $9 local CLI + Make/n8n blueprints (and what it still gets wrong)" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p><p>
-            A world for builders to showcase, explore, and connect
-          </p>
-          <p>
-            <a href="https://www.producthunt.com/products/cubicles-lol?utm_campaign=producthunt-atom-posts-feed&amp;utm_medium=rss-feed&amp;utm_source=producthunt-atom-posts-feed">Discussion</a>
-            |
-            <a href="https://www.producthunt.com/r/p/1368318?app_id=339">Link</a>
-          </p></p>
+                <p>I work on Quarry Data; AI-assisted. After we published a bank-statement parser benchmark, the common question was not "what is your F1?" but "can I run it on my own machine?" So we packaged it as qdtoolkit v1.0.0: a single-file Python CLI, a local HTTP server, and n8n/Make blueprint templates, sold as a US$9 instant ZIP. Here is the engineering tour — and what it still gets wrong.</p>
+<p>qdtoolkit extract statement.pdf --out-stem out/statement writes a CSV (date,description,reference,debit,credit,amount,balance,page) and a JSON document (qdtoolkit.document.v1). It runs on Python 3.10+ and its only runtime dependency is pdfplumber.</p>
+<p>Bank statements are text positioned at coordinates, not tables. The extractor tries pdfplumber table modes (ruled grid, horizontal rules, text-aligned columns), with a word-position fallback for borderless statements. Header aliases cover date, description, debit/withdrawal, credit/deposit, amount, balance and reference. Repeated page headers, footers, Page X of Y, opening/closing balance lines and totals are filtered out before rows become transactions.</p>
+<p>Amounts are signed decimal strings: positive means credit/deposit, negative means debit/withdrawal. With separate Debit and Credit columns it keeps positive magnitudes and derives the signed amount; parentheses, -$, $ and thousands separators are normalised. Dates become ISO YYYY-MM-DD (date_raw keeps the original); ambiguous numeric dates use unambiguous rows in the same document (e.g. a day > 12) to decide mdy vs dmy, falling back to MM/DD/YYYY plus a warning when the whole document is ambiguous.</p>
+<p>The benchmark's 18 missed rows were wrapped descriptions (7 in statement_04, 11 in statement_09): a second line with no date or amount was split into its own row by every extractor tested.</p>
+<p>qdtoolkit treats a table row with text but no date and no amount as a continuation of the previous transaction. With stitching on (default), it appends the text to the previous description, increments source_rows, and writes a stitch_log entry (page, after_index, text). --no-stitch leaves the lines in orphan_description_lines, and qdtoolkit stitch out.json applies the merge later. Cross-page wraps work because repeated page headers are rejected first; the continuation at the top of page 2 still attaches to the last transaction on page 1.</p>
+<p>qdtoolkit balance out.json does two checks with exact cent arithmetic and zero tolerance: opening + sum(amounts) == closing, and for every row previous_balance + amount == balance (the first row is checked against the opening balance when present). The exit code is a status: pass (0), fail (1), partial (2), unverified (3). partial means the checks that could run passed but caveats remain (missing opening balance, missing per-row balances, unparsed rows, unstitched orphans, extraction warnings), all listed in honest_flags; unverified means no check was possible. A one-cent difference fails; the tool never claims correctness it could not verify.</p>
+<p>The two formats differ in columns, date order and reference handling:</p>
+<p>qdtoolkit export out.json --format qbo --out statement.qbo.csv (or xero, generic, json) handles the reshaping. Rows without a parsable amount are skipped and reported. Check Xero's organisation date settings before import.</p>
+<p>The CLI never uploads a PDF. For automation, qdtoolkit serve starts an HTTP server bound to 127.0.0.1:8787: GET /health; POST /extract accepts raw application/pdf bytes or multipart file, with format=json|csv|both and stitch=1|0. Response headers include X-QDToolkit-Version and X-QDToolkit-Balance-Status. Errors (non-PDF, no text layer, password-protected, no transactions) return JSON with HTTP 400/422. There is no built-in TLS; if you expose it through a tunnel you control, use --token and send X-QDToolkit-Token or a Bearer token. PDFs are processed in memory or a temp file and deleted after each request; nothing is logged or sent anywhere.</p>
+<p>Caveat: the blueprints were validated as JSON (node/module references and required fields) but not imported into a live n8n or Make instance during the build. You must edit paths, hooks and tokens in the UI; Make's raw binary upload may be rejected and need a multipart file instead.</p>
+<p>On the synthetic benchmark (10 fictional statements, 19 pages, 243 transactions, seed 20261219; repo https://gitlab.com/quarrydata/bank-statement-benchmark, DOI https://doi.org/10.5281/zenodo.25394583), Quarry's table extractor scored 92.6% strict row F1 (225/243), 100% date+amount F1, 98.0% cell accuracy, 0/10 failed documents, 0.469 s/doc. That ties camelot (lattice→stream) and PyMuPDF find_tables (both 92.6%); it is not the best and does not beat the plain PyMuPDF baseline. With the continuation stitch, Quarry, camelot and PyMuPDF all reach 100% (243/243); the qdtoolkit CLI also matched 243/243 on this dataset. For contrast, pdfplumber default scored 77.0% with 4/10 failed documents, and camelot stream scored 88.5% (100% after stitch).</p>
+<p>Those numbers come from clean ReportLab PDFs (one font, English, USD, no scans, no merged cells, no separate debit/credit columns), written by Quarry's maintainer: a sanity check, not a promise for real statements.</p>
+<p>I work on Quarry Data; AI-assisted. Product links are paid; the demo and benchmark dataset are free. Verify extracted rows and balance results against your source PDF before relying on them.</p>
+<p>DEV Community — A space to discuss and keep up software development and manage your software career</p>
+<p>Built on Forem — the open source software that powers DEV and other inclusive communities.</p>
+<p>Made with love and Ruby on Rails. DEV Community © 2016 - 2026.</p>
+<p>We're a place where coders share, stay up-to-date and grow their careers.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://www.producthunt.com/products/cubicles-lol" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://dev.to/quarrydata/i-turned-my-bank-statement-pdf-parser-into-a-9-local-cli-maken8n-blueprints-and-what-it-still-3lpe" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>

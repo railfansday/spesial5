@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PiSKuit: WPA2/WPA3 Bypasses (and More) on GL.iNet&#x27;s Fixed Mediatek Driver</title>
+    <title>tvOS 27.4 reveals that beta for Apple HomeView is coming soon</title>
     <link rel="canonical" href="https://railfansday.github.io/spesial2/artikel_3411.html">
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f9; line-height: 1.6; }
@@ -15,305 +15,27 @@
 <body>
     <div class="container">
         <a href="index.html" class="btn-back">&larr; Kembali ke Daftar Berita</a>
-        <h1>PiSKuit: WPA2/WPA3 Bypasses (and More) on GL.iNet&#x27;s Fixed Mediatek Driver</h1>
+        <h1>tvOS 27.4 reveals that beta for Apple HomeView is coming soon</h1>
         <p style="color: #888; font-size: 14px;">Tanggal: 2026-12-19</p>
         
         <div class="article-body">
+            <img src="https://9to5mac.com/wp-content/uploads/sites/6/2026/12/soundscapes-fireplace-homeview.jpg?quality=82&amp;strip=all&amp;resize=1200,628" alt="tvOS 27.4 reveals that beta for Apple HomeView is coming soon" style="max-width:100%; height:auto; border-radius:8px;">
             
-            
-            
+            <div style="text-align:center; margin-bottom:20px;"><img src="https://9to5mac.com/wp-content/uploads/sites/6/2026/12/soundscapes-fireplace-homeview.jpg?quality=82&strip=all&resize=1200,628" alt="tvOS 27.4 reveals that beta for Apple HomeView is coming soon" style="max-width:100%; height:auto; border-radius:8px;" loading="lazy"></div>
             <div class="article-body" style="font-size: 16px; line-height: 1.8; color: #333;">
-                <p>Update 23:25 GMT+3: I've made a video, added PoC
-12, and added a section on OpenWrt.</p>
-<p>Five hours ago, at 1:48 pm (GMT+3), GL.iNet
-published firmware 4.11.5 with fixes for some of the issues in SAEnguine, last week's article about
-Mediatek's proprietary Wifi driver (mt_wifi). Most of the
-fixes look like they were taken from hanwckf's
-immortalwrt-mt798x, a community OpenWrt fork that got a
-patch for the article the day after it came out. Two look like GL.iNet's
-own.</p>
-<p>I installed 4.11.5 on the same router and tested everything again,
-some of it over the air and the rest in emulation. Most of the attacks I
-published no longer work. This is what still does:</p>
-<p>You can find the PoCs here. I've also posted this
-in GL.iNet's
-forum discussion about SAEnguine.</p>
-<p>As before, I'm skipping the "responsible" disclosure process and
-publishing everything now. LLMs assisted in finding these issues, and in
-writing this article. Given the severity of the issues, I decided to
-publish quickly rather than wait and polish.</p>
-<p>My advice hasn't changed: install OpenWrt as soon as possible. It has
-a deauth attack of its own, but none of the
-logins work there.</p>
-<p>Everything that says "I ran" or "I sent" was done over the air
-against my own router, a GL.iNet Flint 2 (GL-MT6000) on firmware 4.11.5.
-"Emulation" means the 4.11.5 driver loaded into the test harness from
-the first article. The terms (AKM, master key, protected management frames) are
-explained in the first article's glossary, and the source links go to
-the same 7.6.6.1 copy of the code.</p>
-<p>All of the issues in the next two parts except the WPA3 one start
-from the same place in Mediatek's code. The fix doesn't touch it, and it
-is the same in Mediatek's 7.6.7.3 (by reading).</p>
-<p>A client lists the AKMs it
-is willing to use in its association request. The check for that list,
-WPACheckAKM, accepts
-the request as soon as one of them is an AKM the network offers:</p>
-<p>Every AKM on the list that the driver knows is then written on the
-client's station entry, including the ones this network doesn't
-offer.</p>
-<p>Later code trusts those marks. Where the driver copies the network's
-master key into the handshake state, it skips
-the copy for a station marked SAE, OWE or DPP, because for those the
-key is supposed to come out of an exchange. And it runs
-the OWE code for any station marked OWE, whether or not the network
-has anything to do with OWE.</p>
-<p>OWE is explained in the first
-article. DPP ("Wi-Fi Easy Connect") is the QR code way of joining.
-Neither has to be enabled on the router for anything below.</p>
-<p>So on a network that offers WPA2, I list the WPA2 AKM (PSK) to get
-accepted and add a second one to choose what happens next:</p>
-<p>I ran the same requests against my WPA3-only network (SAE with DPP,
-SAE with OWE, PSK with DPP). All were refused, with status 1 or 43.</p>
-<p>In the first article, an association request that lists OWE but
-carries no Diffie-Hellman element rebooted the
-router: build_owe_dh_ie built the router's
-Diffie-Hellman key from a structure that was never allocated.</p>
-<p>This is the fix, from the community patch:</p>
-<p>The function returns 0, meaning "I added 0 bytes to the response".
-The caller doesn't treat that as an error. The association response goes
-out with status 0 and without a Diffie-Hellman element, and the station
-is accepted with its OWE mark.</p>
-<p>Because of the mark the driver skips the master key copy, and since
-no OWE exchange ever happened, the master key in the handshake state is
-still 32 zero bytes. Then the router starts the 4-way handshake.</p>
-<p>I sent two frames from a made-up address: open authentication, then
-an association request whose RSN element lists PSK and OWE, with no
-Diffie-Hellman element anywhere in the request:</p>
-<p>This is the zero-key
-handshake of the first article without its hard part. There the two
-MAC addresses were zero as well, message 1 never went on the air, and I
-had to recover the router's nonce from its tick counter. Here the
-addresses are the real ones, so the router sends me message 1 with its
-nonce in it.</p>
-<p>The router logged
-build_owe_dh_ie() OWE group/pubkey not initialized and then
-AP SETKEYS DONE(rax0) - AKMMap=WPA2PSK, and it listed my
-address as a connected station. Unlike last time, message 3 arrives, so
-the session has the group key too.</p>
-<p>I ran it against my 5 GHz network (WPA2) and against my 2.4 GHz
-network switched to mixed WPA2/WPA3.</p>
-<p>Returning an error status from that spot would have fixed both the
-crash and the login.</p>
-<p>Take the request from the
-OWE login (PSK and OWE, no Diffie-Hellman element) and set one more
-bit in the RSN capabilities, the MFPC bit (the last
-two bytes become 8000). On my mixed network the router
-answered with status 0, never sent message 1, and rebooted a few seconds
-later. This is the crash record:</p>
-<p>For a station marked OWE, the function that builds message 1 copies
-the OWE PMKID out of that station's OWE state into the frame. No OWE
-exchange happened for this station, so there is no PMKID and the pointer
-is NULL. On a WPA2-only network I have this in emulation only.</p>
-<p>In the first article, a WPA3
-client's SAE record stayed behind when the client left, and anyone
-could associate with that client's address afterwards and finish the
-handshake with a zero master key. Nothing ever deleted the record.</p>
-<p>The fix deletes it when the client's station entry is deleted, which
-is what happens when the client leaves (it sends a deauthentication or
-disassociation frame, as my phone does when I disconnect it):</p>
-<p>delete_saeinstance_entry is Mediatek's function, and the
-fix gives it a stricter match:</p>
-<p>Look at the break. The SAE records sit in a table, the
-loop walks it from the first slot, and it deletes the first record with
-the client's address and stops. That is fine as long as an address has
-one record.</p>
-<p>It can have two. An SAE exchange is two messages in each direction,
-first a commit and then a confirm. If a commit
-arrives for an address that already has an accepted record, the driver
-starts a second, unfinished record for it next to the first, and anyone
-can send an SAE commit with any address in it. So if my record for the
-victim's address sits in a lower slot than the victim's own, the delete
-removes mine and the accepted one stays.</p>
-<p>A new record takes the first free slot, so I need a free slot below
-the victim's at the right moment. A second made-up address, the helper,
-keeps one occupied for me. Its record is unfinished and expires like any
-unfinished record, so the script renews it every 2 seconds until a
-client shows up:</p>
-<p>After the last row the router is where 4.11.4 was: an accepted record
-for an address that is gone. I send open authentication and an
-association request from that address, with an RSN element that says SAE
-and has no PMKID, and the handshake runs with a master key of 32 zero
-bytes, as in the first article.</p>
-<p>My commit has to arrive after the router's association response to
-the victim and before the victim's 4-way handshake ends, which on my
-phone is about 150 ms. Once the victim's keys are installed, protected
-management frames apply and a commit with its address is turned away
-(emulation). My script sent it within 33 ms of the association
-response.</p>
-<p>This is the run against my own phone on my WPA3-only network
-(protected management frames required). The script doesn't know the
-password. I connected the phone and disconnected it again by hand
-(output trimmed, address replaced):</p>
-<p>The router logged
-AP SETKEYS DONE(ra0) - AKMMap=WPA3PSK, PairwiseCipher=AES, GroupCipher=AES, wcid=9 from <phone>.</p>
-<p>I ran two controls, and both were refused with status 1: an address
-that never did SAE, and a client that logged in and left without my
-commit in between.</p>
-<p>My unfinished record doesn't live long. The router re-sends its SAE
-confirm for it five times, the later ones 2 seconds apart, and then
-drops the record, about 12 seconds after my commit. If the victim is
-still connected then, my record is gone, the victim's own record is the
-first match again, and it's deleted properly when the victim leaves. In
-the run above the phone left after 5.9 seconds. In three other runs the
-association was refused. Twice the phone stayed too long, 20 and 28
-seconds. Once it left after 9.6 seconds, but the helper's record had
-expired before the phone connected, a mistake in my script that I fixed
-after that run.</p>
-<p>By itself, this only works against a client that connects and leaves
-within about 12 seconds. I've also added PoC
-12 for the deauth
-attack mentioned in the previous article, since it still works here
-and can be chained with this. It is an association request with the
-client's address, sent to another network of the same router. Against my
-phone, which was already connected, the chain took 23 seconds.</p>
-<p>The 4.11.4 driver refuses this sequence in emulation. It doesn't need
-it, since on 4.11.4 the record stays behind anyway.</p>
-<p>The code behind these three is in 4.11.4 as well. I missed them last
-time.</p>
-<p>The driver skips the master key copy for a station marked DPP too,
-and nothing else of DPP is needed, only its AKM suite selector on the list. So the login above works the same
-with DPP's selector (506f9a02) in place of OWE's, and this
-one never needed the fix:</p>
-<p>The router's log said
-AP SETKEYS DONE(rax0) - AKMMap=DPPWPA2PSK. I ran it against
-the WPA2 network and the mixed one, there also with protected management
-frames negotiated, and the login completed on each.</p>
-<p>I only ran it on 4.11.5, but the 4.11.4 driver does the same in
-emulation, and the code is in all three Mediatek source versions I
-have.</p>
-<p>If the request lists PSK and OWE and does carry a proper
-Diffie-Hellman element, the router does what the mark says. It runs a
-complete OWE exchange on a network that has a password, answers with its
-own Diffie-Hellman key, and takes the master key from that exchange.</p>
-<p>Both sides of an OWE exchange compute the master key from the two
-Diffie-Hellman keys, so I have it too, and the 4-way handshake finishes
-with a key that is not zero and that nobody needed a password for.</p>
-<p>I ran this on the mixed network, with and without protected
-management frames. The 4.11.4 driver accepts the same request in
-emulation, runs the OWE exchange and completes the handshake.</p>
-<p>An OWE Diffie-Hellman element doesn't carry a whole public key, only
-its x coordinate. The driver computes the matching y itself, like
-this:</p>
-<p>Not every x has a y. About half of all possible values are not on the
-curve, and for those ecc_point_find_by_x leaves
-y at NULL. The loop then tries again with the same x,
-forever, inside the kernel.</p>
-<p>I sent open authentication and one association request listing PSK
-and OWE, with a Diffie-Hellman element for group 19 (the P-256 curve)
-whose x is the number 7, which is not on P-256:</p>
-<p>The router never answered the request. It stopped responding to ping
-and SSH and didn't come back in the five minutes I waited. It was still
-sending beacons when I checked a few minutes in, so from the outside the
-network looked alive. It left no crash record, because nothing crashed.
-I had to pull the plug.</p>
-<p>I ran this once, on the mixed network. The same loop is in 4.11.4 (it
-never returns in emulation either), in Mediatek's 7.6.7.3 and in both
-community patch sets (by reading). A network that really uses OWE should
-be affected as well, but I didn't test one.</p>
-<p>These were in the first article and are the same in 4.11.5.</p>
-<p>Four of the memory
-safety issues still crash the 4.11.5 driver in emulation, with the
-same inputs as before: the length of the HT Operation element, the first
-fragment larger than the reassembly buffer, the counts in an RSN
-element, and the sub-elements of the fast-roaming element. The long OWE
-Diffie-Hellman element still overflows its field, without a crash. Two
-smaller items from the Misc list still crash as well.</p>
-<p>Mediatek's own 7.6.7.3 fixes four of those first five. They are
-missing here because GL.iNet's driver is still 7.6.7.1. The community
-patch was written for 7.6.7.3, but it only contains the changes for the
-article, and GL.iNet put those changes into the old version instead of
-moving to the new one.</p>
-<p>EAPOL-Key requests are still acted on without a MIC check, and a
-refused re-association still wipes a client's keys (emulation). By
-reading the binary, the fast-roaming MIC buffer, the aggregated frame
-with a short sub-frame, the set-up loop for broadcast TWT, the WPS PIN,
-the forged radar report and the fast-roaming relay are unchanged
-too.</p>
-<p>Every Wifi chip firmware file in 4.11.5 is byte for byte the same as
-in 4.11.4, so the chip
-firmware issues are where they were.</p>
-<p>These are the tested attacks of the first article, in the same
-order.</p>
-<p>I also sent forged deauthentication and disassociation frames
-carrying a connected WPA3 client's address: with and without the
-Protected bit once its keys were installed, and without it before that.
-The client stayed connected every time.</p>
-<p>The 4-address
-frame from a sender without a key still does nothing, as on 4.11.4.
-In the first article it worked from a session obtained with the zero-key
-attack. I didn't run it again from a session obtained with the logins
-above.</p>
-<p>For the untested part of the first article I replayed the 1,222
-crashing inputs from the first round of fuzzing against the 4.11.5
-driver in emulation.</p>
-<p>These no longer crash: the fast-roaming request of 1,057 bytes or
-more, the query length overflow in GAS, the network-management
-notification of 26 or 27 bytes, the transition-management query that is
-too short, the handler picked from an unchecked byte, the neighbour
-report request with a long SSID, the sub-element length in a beacon, and
-the notification with an all-zero address 3.</p>
-<p>OpenWrt has a deauth attack of its own. hostapd, OpenWrt's access
-point daemon, also drops a client from one network when its address
-authenticates or associates to another network of the same router, and
-protected management frames don't stop it.</p>
-<p>For two networks on the same radio, one authentication frame is
-enough, and it has been that way since 2010. For networks on different
-radios, hostapd fixed
-it in 2023 ("any STA can cause denial of service to connected
-stations in PMF case"). OpenWrt reverts
-that fix to this day, because it broke roaming with the mt7915
-driver and others. On OpenWrt that case takes an authentication frame
-and an association request.</p>
-<p>I have this from the code and from a test harness, not from a router.
-It also stops at kicking the client off: none of the logins in this
-article work on hostapd.</p>
-<p>On 13 December, the day after the article, a
-commit appeared in hanwckf's immortalwrt-mt798x, one of
-the third-party OpenWrt forks that carry the driver's source. It adds
-one file, 022-fix-saenguine.patch,
-847 lines against driver version 7.6.7.3.</p>
-<p>GL.iNet's 4.11.5 driver was built on 16 December and contains the
-same changes. Five log messages that are new in the 4.11.5 binary are in
-that patch word for word:</p>
-<p>So are the logic changes I compared: the random numbers now come from
-the kernel (get_random_bytes), a WPS element only counts
-when WPS is really on (WscConfMode), and the AKM marks are
-cleared when an association request is refused. Three fixes in 4.11.5
-are not in the patch. Two look like GL.iNet's own: the one that keeps a
-connected client when an authentication frame arrives with its address,
-and the one that drops unencrypted data from a station that has no keys
-yet. The third, a length check on network-management notifications,
-matches Mediatek's 7.6.7.3. For the rest, I can't prove who copied from
-whom with strings. The commit is three days older than GL.iNet's
-build.</p>
-<p>The patch was written for 7.6.7.3, and GL.iNet's driver is still
-7.6.7.1. Most of what Mediatek fixed between those two versions is still
-missing from 4.11.5 (see the list above).</p>
-<p>Where the patch is wrong, 4.11.5 is wrong too. The OWE login, the reboot and the WPA3 login come from it.</p>
-<p>A second community repository, chasey-dev's,
-has its own series of fixes from 13 and 14 December. By reading, it is
-the better of the two: it refuses to send message 1 when the master key
-is all zeros, it checks at association that SAE really finished, and it
-makes the Diffie-Hellman element mandatory for OWE. That would stop the
-zero-key logins in this article. It still has the loop and the AKM check. I didn't build or run
-either repository.</p>
-<p>To be fair, GL.iNet at least tried to engage with the community, and
-they put a "fix" in front of us as soon as possible.</p>
-<p>Only the terms that are new here. The rest are explained in the first
-article and its
-glossary.</p>
+                <p>The HomeView is currently Apple’s only major product that doesn’t offer a beta software program. But according to code discovered in the tvOS 27.4 beta, that’s about to change.</p>
+<p>If you’re used to running beta software on your Apple devices, you may know that the HomeView is currently limited to wide-release software only.</p>
+<p>Apple offers betas for home products like HomePod and Apple TV, alongside iPhone, iPad, Mac, and so on. But the HomeView is excluded from beta releases, which caused problems when the iOS 27.3 beta couldn’t interact properly with HomeView software.</p>
+<p>But according to leaker pdfu, the new tvOS 27.4 beta offers evidence of a beta coming soon.</p>
+<p>Beta releases are coming for Apple HomeView.tvOS 27.4 beta 1 adds an unused HomeViewBeta feature flag, and the Seeding framework, which handles Beta enrollment, now lists homeaccessory (64) as a supported platform.No Beta audience is available for HomeView yet.</p>
+<p>Based on pdfu’s findings, it’s possible we could see the first HomeView 27.4 release arrive as early as this week.</p>
+<p>However, with Apple’s corporate teams going on holiday break soon, it’s more likely we’ll need to wait until after the holidays for any new software. Perhaps when beta 2 for the 27.4 software wave arrives in early January, Apple will ship the first HomeView 27.4 beta too.</p>
+<p>Is the HomeView’s lack of beta software keeping you from installing iOS 27.4? Let us know in the comments.</p>
+<p>FTC: We use income earning auto affiliate links. More.</p>
+<p>Check out 9to5Mac on YouTube for more Apple news:</p>
+<p>Ryan got his start in journalism as an Editor at MacStories, where he worked for four years covering Apple news, writing app reviews, and more. For two years he co-hosted the Adapt podcast on Relay FM, which focused entirely on the iPad. As a result, it should come as no surprise that his favorite Apple device is the iPad Pro.</p>
                 <p style="margin-top: 25px;">
-                    <a href="https://subjective.work/blog/piskuit/en.html" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
+                    <a href="https://9to5mac.com/2026/12/16/tvos-27-4-reveals-that-beta-for-apple-homeview-is-coming-soon/" target="_blank" rel="nofollow noopener" style="color: #0d6efd; text-decoration: none; font-weight: bold;">
                         &rarr; Baca artikel asli
                     </a>
                 </p>
